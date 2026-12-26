@@ -1,0 +1,36 @@
+# Tier-0 architecture boundaries for igouss/pi-roam-accounts
+tier = 0
+
+[[unit]]
+name = "pi-roam-accounts-kit"
+path = "."
+language = "typescript"
+role = "kit"
+files = ["plugin.ts"]
+
+[[unit]]
+name = "pi-roam-accounts-api"
+path = "."
+language = "typescript"
+role = "api"
+files = ["messages.ts", "contract.ts"]
+
+[[unit]]
+name = "pi-roam-accounts-shell"
+path = "."
+language = "typescript"
+role = "entry"
+files = [
+  "access-mirror.ts",
+  "account-connection.ts",
+  "account-settings.tsx",
+  "auth.ts",
+  "config-store.ts",
+  "contract.server.ts",
+  "idp-client.ts",
+  "roster-sync.ts",
+  "server.ts",
+  "sign-in-provider.ts",
+  "web.tsx",
+  "worker.ts",
+]
