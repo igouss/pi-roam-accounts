@@ -27,4 +27,4 @@ jobs:
       - run: npm run check
       - run: npm run test:server
       - run: npm run test:page
-      - uses: igouss/arch-check@v0.5.0
+      - uses: igouss/arch-check@v0.6.0
