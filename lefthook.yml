@@ -1,13 +1,17 @@
 pre-commit:
   piped: true
   jobs:
-    - name: biome-check
-      run: npm run lint
+    - name: check
+      run: npm run check
+    - name: arch-check
+      run: arch-check check .
 
 pre-push:
   piped: true
   jobs:
     - name: check
       run: npm run check
+    - name: arch-check
+      run: arch-check check .
     - name: test
       run: npm test
