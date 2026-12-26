@@ -40,6 +40,11 @@ it("renders Accounts settings for the owner, allows editing/saving config, and r
   await page.user.click(syncBtn);
   await page.screen.findByText("Synced 0 users and 0 groups.");
 
+  // Test connection renders result without React errors.
+  const testBtn = await page.screen.findByRole("button", { name: "Test connection" });
+  await page.user.click(testBtn);
+  await page.loaded();
+
   // Empty identity audit list renders cleanly.
   await page.screen.findByText("No external identities linked yet.");
 });
