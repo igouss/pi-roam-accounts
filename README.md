@@ -24,19 +24,22 @@ The plugin works declaratively with zero manual UI setup via environment variabl
 
 ### Environment Variables
 
-| Variable                             | Description                                                                                                   | Default     |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ----------- |
-| `PI_ROAM_PUBLIC_URL`                 | External HTTPS origin served by Tailscale Serve (e.g. `https://pi-roam.mist-walleye.ts.net`)                  | `""`        |
-| `PI_ROAM_ACCOUNTS_OWNER`             | External identity (Tailscale login / email) mapped to the Pi machine owner                                    | `""`        |
-| `PI_ROAM_ACCOUNTS_ENABLED`           | Master enable flag (`true` / `false`)                                                                         | `true`      |
-| `PI_ROAM_ACCOUNTS_AUTO_PROVISION`    | `"person"` (auto-create Person on first verified login) or `"none"` (pre-synced roster + invited guests only) | `"person"`  |
-| `PI_ROAM_ACCOUNTS_DIRECTORY_URL`     | Base URL of external user/group directory API                                                                 | `""`        |
-| `PI_ROAM_ACCOUNTS_DIRECTORY_SCOPE`   | Roster scope identifier for `PluginRosterScope`                                                               | `"default"` |
-| `PI_ROAM_ACCOUNTS_DIRECTORY_TOKEN`   | Bearer token for directory API (or configure in Pi Secrets vault via UI)                                      | `""`        |
-| `PI_ROAM_ACCOUNTS_ACCESS_MIRROR_URL` | Outbound `PUT` endpoint receiving `{ users, admissions }` snapshots                                           | `""`        |
-| `PI_ROAM_ACCOUNTS_ACCESS_SECRET`     | Shared bearer secret for access mirror pushes, `/revoke` webhook, and `/forward-auth`                         | `""`        |
-| `PI_ROAM_ACCOUNTS_PROXY_SECRET`      | Shared secret verified on `X-Pi-Accounts-Secret` for relayed loopback requests and `/auto`                    | `""`        |
-| `PI_ROAM_ACCOUNTS_SYNC_INTERVAL_SEC` | Periodic directory sync interval in seconds (`15`–`86400`)                                                    | `300`       |
+| Variable                                | Description                                                                                                                     | Default     |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `PI_ROAM_PUBLIC_URL`                    | External HTTPS origin served by Tailscale Serve (e.g. `https://pi-roam.mist-walleye.ts.net`)                                    | `""`        |
+| `PI_ROAM_ACCOUNTS_OWNER`                | External identity (Tailscale login / email) mapped to the Pi machine owner                                                      | `""`        |
+| `PI_ROAM_ACCOUNTS_ENABLED`              | Master enable flag (`true` / `false`)                                                                                           | `true`      |
+| `PI_ROAM_ACCOUNTS_AUTO_PROVISION`       | `"person"` (auto-create Person on first verified login) or `"none"` (pre-synced roster + invited guests only)                   | `"person"`  |
+| `PI_ROAM_ACCOUNTS_DIRECTORY_URL`        | Base URL of external user/group directory API                                                                                   | `""`        |
+| `PI_ROAM_ACCOUNTS_DIRECTORY_SCOPE`      | Roster scope identifier for `PluginRosterScope`                                                                                 | `"default"` |
+| `PI_ROAM_ACCOUNTS_DIRECTORY_TOKEN_FILE` | Path to file containing directory API bearer token (e.g. systemd `LoadCredential=` `%d/directory-token`; preferred over env)    | `""`        |
+| `PI_ROAM_ACCOUNTS_DIRECTORY_TOKEN`      | Inline bearer token for directory API (fallback when `*_FILE` is unset, or configure in Pi Secrets vault via UI)                | `""`        |
+| `PI_ROAM_ACCOUNTS_ACCESS_MIRROR_URL`    | Outbound `PUT` endpoint receiving `{ users, admissions }` snapshots                                                             | `""`        |
+| `PI_ROAM_ACCOUNTS_ACCESS_SECRET_FILE`   | Path to file containing shared bearer secret for access mirror pushes, `/revoke`, and `/forward-auth` (preferred over env)      | `""`        |
+| `PI_ROAM_ACCOUNTS_ACCESS_SECRET`        | Inline shared bearer secret for access mirror pushes, `/revoke` webhook, and `/forward-auth`                                    | `""`        |
+| `PI_ROAM_ACCOUNTS_PROXY_SECRET_FILE`    | Path to file containing shared `X-Pi-Accounts-Secret` secret (only for reverse proxies that inject it; leave unset on TS Serve) | `""`        |
+| `PI_ROAM_ACCOUNTS_PROXY_SECRET`         | Inline shared secret verified on `X-Pi-Accounts-Secret` for relayed loopback requests and `/auto` (leave unset on TS Serve)     | `""`        |
+| `PI_ROAM_ACCOUNTS_SYNC_INTERVAL_SEC`    | Periodic directory sync interval in seconds (`15`–`86400`)                                                                      | `300`       |
 
 ### `pi.json` Policy Snippet
 
@@ -76,9 +79,17 @@ devbox.services.piRoam.extraEnv = {
 
 ```sh
 tailscale serve --bg --https=443 http://127.0.0.1:8799
+# or as a Tailscale Service:
+tailscale serve --service=svc:pi-roam --https=443 http://127.0.0.1:8799
 ```
 
 Tailscale Serve forwards `Host: <node>.<tailnet>.ts.net`, `Tailscale-User-Login`, and `Tailscale-User-Name` over loopback to Pi Roam. This plugin registers the public hostname in `Http.hosts`, publishes the origin to `PublicAddresses`, and installs a `signedOut` head script that posts to `/_pi-roam/sign-in/accounts/auto`.
+
+> **Important — Tailscale Serve vs. `PI_ROAM_ACCOUNTS_PROXY_SECRET`:**
+> When fronting `pi-roam` directly with `tailscale serve` (including `tailscale serve --service=svc:pi-roam`), Tailscale Serve **cannot inject custom headers** such as `X-Pi-Accounts-Secret`.
+> - **Keep `PI_ROAM_ACCOUNTS_PROXY_SECRET` (and `PI_ROAM_ACCOUNTS_PROXY_SECRET_FILE`) unset** in direct Tailscale Serve mode — if set, `POST /_pi-roam/sign-in/accounts/auto` enforces `X-Pi-Accounts-Secret` and fails every sign-in attempt with `invalid_proxy_secret`.
+> - **Still set `PI_ROAM_ACCOUNTS_ACCESS_SECRET` (or `PI_ROAM_ACCOUNTS_ACCESS_SECRET_FILE`)** to lock down `/_pi-roam/accounts/forward-auth`, `/_pi-roam/sign-in/accounts/revoke`, and outbound access mirror pushes.
+> - Only configure `PI_ROAM_ACCOUNTS_PROXY_SECRET` when fronting `pi-roam` with an authenticating reverse proxy (such as Caddy or Nginx below) that injects `X-Pi-Accounts-Secret`.
 
 ### Authenticating Reverse Proxy (Relayed Mode + `forward_auth`)
 

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import {
   bool,
   type Ctx,
@@ -70,6 +71,12 @@ const SECRET_ENV_VARS: Readonly<Record<SecretSlot, string>> = {
   directoryToken: "PI_ROAM_ACCOUNTS_DIRECTORY_TOKEN",
   accessSecret: "PI_ROAM_ACCOUNTS_ACCESS_SECRET",
   proxySecret: "PI_ROAM_ACCOUNTS_PROXY_SECRET",
+};
+
+const SECRET_FILE_ENV_VARS: Readonly<Record<SecretSlot, string>> = {
+  directoryToken: "PI_ROAM_ACCOUNTS_DIRECTORY_TOKEN_FILE",
+  accessSecret: "PI_ROAM_ACCOUNTS_ACCESS_SECRET_FILE",
+  proxySecret: "PI_ROAM_ACCOUNTS_PROXY_SECRET_FILE",
 };
 
 function parseEnvEnabled(): boolean {
@@ -162,7 +169,24 @@ export function validateSettingsChange(input: SettingsChange): {
   };
 }
 
-function readEnvSecret(slot: SecretSlot): string | undefined {
+function readSecretFile(filePath: string): string | undefined {
+  try {
+    const content = readFileSync(filePath, "utf8").trim();
+    return content.length > 0 ? content : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Reads a declarative secret from its `*_FILE` path (preferred) or inline environment variable. */
+export function readEnvSecret(slot: SecretSlot): string | undefined {
+  const secretFile = process.env[SECRET_FILE_ENV_VARS[slot]]?.trim();
+  if (secretFile !== undefined && secretFile.length > 0) {
+    const fromFile = readSecretFile(secretFile);
+    if (fromFile !== undefined) {
+      return fromFile;
+    }
+  }
   const value = process.env[SECRET_ENV_VARS[slot]]?.trim();
   return value !== undefined && value.length > 0 ? value : undefined;
 }
