@@ -1,0 +1,7 @@
+{
+  "$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+  "name": "igouss.accounts",
+  "version": "1.0.0",
+  "title": "External Accounts",
+  "description": "Self-hosted external account management for Pi Roam: Tailscale Serve identity federation, external user/group directory sync, RelayedIdentities, guest admissions, public URLs, and access-revocation mirroring."
+}
