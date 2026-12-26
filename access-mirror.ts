@@ -609,7 +609,6 @@ export function serveAccountsRuntime(host: FacetHost<PiRoamPrincipal>): void {
     };
   });
 
-  // Host-lifetime contribution keeping AccountsRuntime live and wiring HttpRelay, RelayedIdentities, and forward-auth.
   contribute(host, accountsPlugin.id("relay-and-mirror"), (self) => {
     const config = self.get(AccountsConfig, {});
     const reported = self.get(ReportedAccess, {});

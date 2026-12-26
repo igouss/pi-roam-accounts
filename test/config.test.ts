@@ -63,14 +63,12 @@ describe("config-store.ts *_FILE secret resolution", () => {
         process.env[inlineVar] = `inline-${filename}`;
         assert.equal(readEnvSecret(slot), `file-${filename}`);
 
-        // Missing file falls back cleanly to inline env var without throwing.
         process.env[fileVar] = join(dir, `missing-${filename}`);
         assert.equal(readEnvSecret(slot), `inline-${filename}`);
 
         delete process.env[inlineVar];
         assert.equal(readEnvSecret(slot), undefined);
 
-        // Empty/whitespace-only file yields undefined.
         const emptyPath = join(dir, `empty-${filename}`);
         writeFileSync(emptyPath, "  \n", { mode: 0o600 });
         process.env[fileVar] = emptyPath;

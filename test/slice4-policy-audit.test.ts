@@ -53,7 +53,6 @@ describe("Slice 4 — Declarative Policy Reconciliation and Admin Identity Contr
       const accountOne = await server.host.get(OneThing, { kind: AccountConnection.name }, ctx);
       const connectionId = await until(accountOne.thing, (id) => id.length > 0, ctx);
 
-      // Link a user with a role and active sign-in to verify audit listing and revocation through the Thing API.
       const alice = await makePerson(server, { name: "Alice Audit" }, ctx);
       const flow = await server.host.get(SignInFlow, {}, ctx);
       await flow.identify(
@@ -94,7 +93,6 @@ describe("Slice 4 — Declarative Policy Reconciliation and Admin Identity Contr
           );
           assert.ok(ref !== undefined, "expected manage tick for owner");
 
-          // Declarative env vars take effect immediately with zero UI clicks.
           assert.equal(ref.settings.value.enabled, true);
           assert.equal(ref.settings.value.publicUrl, "https://devbox.mist-walleye.ts.net");
           assert.equal(ref.settings.value.ownerIdentity, "owner@example.com");
@@ -107,7 +105,6 @@ describe("Slice 4 — Declarative Policy Reconciliation and Admin Identity Contr
           assert.equal(aliceRow.activeSignIns, 1);
           assert.equal(aliceRow.hasRole, true);
 
-          // Revoke via AccountConnection.revokeSubject.
           const revoked = await ref.revokeSubject({ subject: "alice@example.com" }, ownerCtx);
           assert.deepEqual(revoked, {
             revoked: true,
@@ -121,7 +118,6 @@ describe("Slice 4 — Declarative Policy Reconciliation and Admin Identity Contr
 
       assert.equal(await signIns.verify(issued.token, ctx), null);
 
-      // Declarative policy reconciliation updates settings cleanly.
       const config = await server.host.get(AccountsConfig, {}, ctx);
       await config.applyPolicy(
         {

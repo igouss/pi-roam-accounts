@@ -129,7 +129,6 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
         ctx,
       );
 
-      // Grant Alice a role at Pi -> must appear in mirrored snapshot and forward-auth.
       await store.setRole(
         {
           workspace: store.pi,
@@ -155,7 +154,6 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
       assert.equal(allowedCheck.status, 200);
       assert.equal(allowedCheck.headers.get("x-pi-accounts-role"), "user");
 
-      // Owner is always allowed by forward-auth even though omitted from mirrored `users`.
       const ownerCheck = await fetch(
         `http://127.0.0.1:${server.port}/_pi-roam/accounts/forward-auth?user=owner@example.com`,
         {
@@ -165,13 +163,11 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
       assert.equal(ownerCheck.status, 200);
       assert.equal(ownerCheck.headers.get("x-pi-accounts-role"), "owner");
 
-      // Unauthenticated forward-auth request must return 401.
       const unauthCheck = await fetch(
         `http://127.0.0.1:${server.port}/_pi-roam/accounts/forward-auth?user=alice@example.com`,
       );
       assert.equal(unauthCheck.status, 401);
 
-      // Revoke Alice's last role -> must immediately be removed from mirrored users & forward-auth.
       await store.unsetRole(
         {
           workspace: store.pi,
@@ -242,7 +238,6 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
         ctx,
       );
 
-      // Forged relay headers (wrong proxy secret) must be rejected by Chord's HttpRelay admission (403).
       const forgedRelay = await fetch(
         `http://127.0.0.1:${server.port}/_pi-roam/sign-in/accounts-relay/`,
         {
@@ -256,7 +251,6 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
       );
       assert.equal(forgedRelay.status, 403);
 
-      // Valid relayed sign-in for Alice via pi.sign-in's RelayedIdentities route.
       const aliceSignIn = await fetch(
         `http://127.0.0.1:${server.port}/_pi-roam/sign-in/accounts-relay/`,
         {
@@ -272,7 +266,6 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
       const alicePayload = (await aliceSignIn.json()) as { readonly token: string };
       assert.ok(alicePayload.token.length > 0);
 
-      // Present Alice's token under Bob's relayed identity -> MUST be rejected (401) by pi.sign-in Rule 2!
       const crossUserAttempt = await fetch(`http://127.0.0.1:${server.port}/_pi-roam/sign-out`, {
         method: "POST",
         headers: {
@@ -288,11 +281,9 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
         "token belonging to User A must be rejected under User B's relayed identity",
       );
 
-      // Alice's token is still valid because the rejected cross-user sign-out did not touch it.
       const signIns = await server.host.get(SignIns, {}, ctx);
       assert.notEqual(await signIns.verify(alicePayload.token, ctx), null);
 
-      // Presenting Alice's token under Alice's own relayed identity succeeds (200) and signs out.
       const ownUserSignOut = await fetch(`http://127.0.0.1:${server.port}/_pi-roam/sign-out`, {
         method: "POST",
         headers: {
@@ -339,7 +330,6 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
       );
       const inviteToken = created.url.slice(`${PUBLIC_URL}/_pi-roam/invite/`.length);
 
-      // 1. GET /_pi-roam/invite/<token> MUST NOT redeem the invite (preview/scanner safe).
       const getInvite = await fetch(
         `http://127.0.0.1:${server.port}/_pi-roam/invite/${inviteToken}`,
         {
@@ -360,7 +350,6 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
         "GET on invite link must not admit or mirror a guest",
       );
 
-      // 2. Explicit POST /_pi-roam/invite/ redeems the invite for the joining admission identity.
       const postInvite = await fetch(`http://127.0.0.1:${server.port}/_pi-roam/invite/`, {
         method: "POST",
         headers: {
@@ -376,7 +365,6 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
       const redeemedBody = (await postInvite.json()) as { readonly token?: string };
       assert.ok(typeof redeemedBody.token === "string" && redeemedBody.token.length > 0);
 
-      // The guest admission must now be mirrored to the external gateway and admitted by forward-auth.
       await waitUntilCondition(
         () => gateway.latest()?.admissions.includes("guest-adm-42") === true,
         "guest-adm-42 mirrored to gateway",
@@ -391,7 +379,6 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
       assert.equal(admAllowed.status, 200);
       assert.equal(admAllowed.headers.get("x-pi-accounts-role"), "admission");
 
-      // 3. Revoking the guest admission invalidates its sign-in and removes it from mirrored admissions.
       const runtime = await server.host.get(AccountsRuntime, {}, ctx);
       await runtime.revokeSubject(
         { provider: ACCOUNTS_ADMISSION_PROVIDER, subject: "guest-adm-42" },
@@ -442,13 +429,11 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
         ctx,
       );
 
-      // Wait for seeded AccountConnection and built-in FileVault things in Global.
       const accountOne = await server.host.get(OneThing, { kind: AccountConnection.name }, ctx);
       const seededThingId = await until(accountOne.thing, (id) => id.length > 0, ctx);
       const vaultOne = await server.host.get(OneThing, { kind: FileVaultKind.name }, ctx);
       await until(vaultOne.thing, (id) => id.length > 0, ctx);
 
-      // Owner can configure settings and store secrets in Pi's Secrets vault.
       await server.host.root(
         async (ownerCtx) => {
           const thingRef = withTicks(
@@ -486,7 +471,6 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
               s.directoryScope === "corp",
             ownerCtx,
           );
-          // Plaintext secret values must NEVER appear in serialized Thing state.
           const serializedState = JSON.stringify(thingRef.settings.value);
           assert.equal(serializedState.includes("super-secret-dir-token"), false);
           assert.equal(serializedState.includes("super-secret-access-key"), false);
@@ -496,13 +480,11 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
         { principal: owner },
       );
 
-      // Server-internal AccountsConfig.secret retrieves decrypted vault bytes.
       const config = await server.host.get(AccountsConfig, {}, ctx);
       assert.equal(await config.secret({ slot: "directoryToken" }, ctx), "super-secret-dir-token");
       assert.equal(await config.secret({ slot: "accessSecret" }, ctx), "super-secret-access-key");
       assert.equal(await config.secret({ slot: "proxySecret" }, ctx), "super-secret-proxy-key");
 
-      // Non-owner Admin can read settings, but calling configure MUST be refused (forbidden).
       await server.host.root(
         async (adminCtx) => {
           const adminThing = withTicks(

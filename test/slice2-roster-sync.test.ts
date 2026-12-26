@@ -164,7 +164,6 @@ describe("Slice 2 — External Directory Roster & Group Sync", () => {
       const people = await server.host.get(People, {}, ctx);
       const signIns = await server.host.get(SignIns, {}, ctx);
 
-      // Wait for initial background roster sync to mark the plugin group source verified.
       await until(
         groupSources,
         (sources) =>
@@ -189,14 +188,12 @@ describe("Slice 2 — External Directory Roster & Group Sync", () => {
       assert.ok(bobPersonId !== null, "expected Bob to be synced into Pi Roam people");
       assert.equal((await people.named({ person: alicePersonId }, ctx))?.name, "Alice Original");
 
-      // Owner must be excluded from synced directory people.
       const ownerSynced = await flow.personOf(
         { provider: ACCOUNTS_PROVIDER, subject: "owner@example.com" },
         ctx,
       );
       assert.equal(ownerSynced, null, "owner identity must be excluded from synced roster people");
 
-      // Issue an active sign-in for Bob so we can verify disabled-user revocation.
       const bobIssued = await signIns.issue(
         {
           person: bobPersonId,
@@ -210,7 +207,6 @@ describe("Slice 2 — External Directory Roster & Group Sync", () => {
       );
       assert.notEqual(await signIns.verify(bobIssued.token, ctx), null);
 
-      // Rename Alice and disable Bob in the external directory, then trigger syncNow.
       dir.state.users = [
         { subject: "owner@example.com", name: "Machine Owner", groups: ["eng"] },
         { subject: "alice@example.com", name: "Alice Renamed", groups: ["eng"] },
@@ -221,7 +217,6 @@ describe("Slice 2 — External Directory Roster & Group Sync", () => {
       assert.equal(syncResult.syncedUsers, 2);
       assert.equal(syncResult.syncedGroups, 2);
 
-      // Verify Alice kept the same PersonId and updated her display name cleanly.
       const aliceAfter = await flow.personOf(
         { provider: ACCOUNTS_PROVIDER, subject: "alice@example.com" },
         ctx,
@@ -229,14 +224,12 @@ describe("Slice 2 — External Directory Roster & Group Sync", () => {
       assert.equal(aliceAfter, alicePersonId);
       assert.equal((await people.named({ person: alicePersonId }, ctx))?.name, "Alice Renamed");
 
-      // Verify Bob's sign-in was immediately revoked when marked disabled in the directory.
       assert.equal(
         await signIns.verify(bobIssued.token, ctx),
         null,
         "disabled directory user must have active sign-ins revoked",
       );
 
-      // Verify failing closed: disabling the connection suspends external group access immediately.
       const config = await server.host.get(AccountsConfig, {}, ctx);
       const seededConnection = (await server.host.registry(PluginGroupSources, ctx)).value;
       assert.ok(

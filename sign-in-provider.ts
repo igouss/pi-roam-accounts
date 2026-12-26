@@ -337,7 +337,6 @@ export function serveSignInProvider(host: FacetHost<PiRoamPrincipal>): void {
     );
   });
 
-  // Companion provider titles so owner and guest-admission sign-in rows display clear labels.
   contribute(host, accountsPlugin.id("owner-provider-title"), (self) => {
     self.contribute(SignInProviders, {
       name: ACCOUNTS_OWNER_PROVIDER,

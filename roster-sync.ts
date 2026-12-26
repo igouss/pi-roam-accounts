@@ -129,7 +129,6 @@ export async function runRosterSyncPass(
     if (ctx.abortSignal?.aborted) {
       return { ok: false, reason: "Sync aborted" };
     }
-    // Fail closed: immediately suspend external group access on failure or disconnect.
     deps.groupSource.set(null);
     const reason =
       error instanceof DirectoryClientError ? error.message : `Directory sync failed at ${stage}`;

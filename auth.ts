@@ -96,7 +96,6 @@ export function constantTimeEqual(a: string, b: string): boolean {
   const left = Buffer.from(a, "utf8");
   const right = Buffer.from(b, "utf8");
   if (left.length !== right.length) {
-    // Compare against self to keep constant-time primitive executed before rejecting length mismatch.
     timingSafeEqual(left, left);
     return false;
   }
@@ -399,7 +398,6 @@ export function extractRelayedIdentity(
     return { kind: "owner", provider: ACCOUNTS_OWNER_PROVIDER, subject: login };
   }
   if (principal === "owner") {
-    // Reject spoofed `principal: owner` when the verified login does not match the configured owner.
     return undefined;
   }
   return { kind: "identity", provider: ACCOUNTS_PROVIDER, subject: login };

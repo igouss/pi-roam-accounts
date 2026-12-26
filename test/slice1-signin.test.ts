@@ -292,7 +292,6 @@ describe("Slice 1 — Auth, SignInProviders, and PublicAddresses", () => {
     assert.equal(rejected.status, 403);
     assert.deepEqual(rejected.value, { error: "forbidden", reason: "unknown" });
 
-    // Pre-synced / identified users still sign in when autoProvision is "none".
     const flow = await server.host.get(SignInFlow, {}, ctx);
     const bob = await server.person("Bob");
     await flow.identify(
