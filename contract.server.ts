@@ -1,4 +1,14 @@
-import { arr, bool, type Ctx, method, nul, obj, str, ThingId } from "@earendil-works/pi-roam/v1";
+import {
+  arr,
+  bool,
+  type Ctx,
+  method,
+  nul,
+  obj,
+  type Static,
+  str,
+  ThingId,
+} from "@earendil-works/pi-roam/v1";
 import {
   AccountSettings,
   ConnectionHealth,
@@ -15,10 +25,7 @@ export const AccessSnapshot = obj({
   users: arr(str()),
   admissions: arr(str()),
 });
-export type AccessSnapshot = {
-  readonly users: readonly string[];
-  readonly admissions: readonly string[];
-};
+export type AccessSnapshot = Static<typeof AccessSnapshot>;
 
 /** Non-secret policy fields declaratively configurable in `pi.json` under `kinds["igouss.accounts.connection"]`. */
 export type PolicyAccountFields = {

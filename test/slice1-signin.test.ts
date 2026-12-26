@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx, defineFacet, until } from "@earendil-works/pi-roam/v1";
 import {
   type HttpRequest,
+  type PageHeadScript,
   PageHeadScripts,
   PublicAddresses,
 } from "@earendil-works/pi-roam/v1/server";
@@ -14,11 +15,11 @@ import {
   type KindServer,
   kindServer,
   owner as machineOwner,
-  Place,
   pluginFacet,
   testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { PROXY_SECRET_HEADER } from "../auth.ts";
+import { AccountConnection } from "../contract.ts";
 import { ACCOUNTS_PROVIDER, accountsPlugin } from "../plugin.ts";
 import accountsServer from "../server.ts";
 import { stagePlugin } from "./stage-plugin.ts";
@@ -43,11 +44,11 @@ for (const key of ENV_KEYS) {
 
 const hostRegistriesFacet = defineFacet((host) => {
   host.serve(PageHeadScripts, {
-    compose: (entries) => entries.map((entry) => entry.value),
+    compose: (entries) => JSON.stringify(entries.map((entry) => entry.value)),
   });
 });
 
-let srv: KindServer<typeof Place> | undefined;
+let srv: KindServer<typeof AccountConnection> | undefined;
 
 afterEach(async () => {
   await srv?.close();
@@ -65,7 +66,7 @@ async function startSlice1Server(env: Partial<Record<(typeof ENV_KEYS)[number], 
   const signIn = await pluginFacet(builtInPlugin("sign-in"), "server", ctx);
   srv = await kindServer(
     { name: accountsPlugin.name, root: PLUGIN_ROOT, server: accountsServer },
-    Place,
+    AccountConnection,
     ctx,
     [signIn, { name: "test.host-registries", facet: hostRegistriesFacet }],
   );
@@ -117,8 +118,10 @@ describe("Slice 1 — Auth, SignInProviders, and PublicAddresses", () => {
       },
     ]);
 
-    const scripts = (await server.host.registry(PageHeadScripts, ctx)).value;
-    const autoScript = [...scripts.values()].find(
+    const scripts = JSON.parse(
+      (await server.host.registry(PageHeadScripts, ctx)).value,
+    ) as PageHeadScript[];
+    const autoScript = scripts.find(
       (entry) => entry.when === "signedOut" && entry.source.includes(PUBLIC_HOST),
     );
     assert.ok(autoScript !== undefined, "expected signedOut PageHeadScripts contribution");

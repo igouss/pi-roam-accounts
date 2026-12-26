@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as ctx, until, Workspace } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as ctx, until, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { SignInFlow, SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
@@ -327,6 +327,7 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
       const created = await server.host.root(
         async (ownerCtx) => {
           const ws = await ownerCtx.get(Workspace, { workspace: store.pi });
+          assert.ok(ws.invite !== undefined, "expected invite capability on Pi workspace");
           return ws.invite({ role: "viewer", uses: 1, expires: 60 * 60_000 }, ownerCtx);
         },
         ctx,
@@ -450,10 +451,14 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
       // Owner can configure settings and store secrets in Pi's Secrets vault.
       await server.host.root(
         async (ownerCtx) => {
-          const thingRef = await ownerCtx.get(AccountConnection.contract, {
-            workspace: store.pi,
-            thing: seededThingId,
-          });
+          const thingRef = withTicks(
+            await ownerCtx.get(AccountConnection.contract, {
+              workspace: store.pi,
+              thing: seededThingId,
+            }),
+            "manage",
+          );
+          assert.ok(thingRef !== undefined, "expected manage tick for owner");
           await thingRef.configure(
             {
               settings: {
@@ -500,10 +505,14 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
       // Non-owner Admin can read settings, but calling configure MUST be refused (forbidden).
       await server.host.root(
         async (adminCtx) => {
-          const adminThing = await adminCtx.get(AccountConnection.contract, {
-            workspace: store.pi,
-            thing: seededThingId,
-          });
+          const adminThing = withTicks(
+            await adminCtx.get(AccountConnection.contract, {
+              workspace: store.pi,
+              thing: seededThingId,
+            }),
+            "manage",
+          );
+          assert.ok(adminThing !== undefined, "expected manage tick for admin");
           await refused(
             adminThing.configure(
               {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as ctx, until } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as ctx, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { SignInFlow, SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import {
@@ -85,10 +85,14 @@ describe("Slice 4 — Declarative Policy Reconciliation and Admin Identity Contr
 
       await server.host.root(
         async (ownerCtx) => {
-          const ref = await ownerCtx.get(AccountConnection.contract, {
-            workspace: store.pi,
-            thing: connectionId,
-          });
+          const ref = withTicks(
+            await ownerCtx.get(AccountConnection.contract, {
+              workspace: store.pi,
+              thing: connectionId,
+            }),
+            "manage",
+          );
+          assert.ok(ref !== undefined, "expected manage tick for owner");
 
           // Declarative env vars take effect immediately with zero UI clicks.
           assert.equal(ref.settings.value.enabled, true);
