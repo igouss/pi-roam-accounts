@@ -171,9 +171,9 @@ Authenticated with `Authorization: Bearer <accessSecret>` (or `<directoryToken>`
 The `worker.ts` facet exposes Admin-only tools for `AccountConnection` (never returning secrets or sign-in tokens):
 
 - `status` — non-secret configuration and sync/mirror health
-- `sync_now` — trigger an immediate roster sync and access mirror push
-- `revoke_subject` — revoke all active sign-ins for an external subject or guest admission
-- `list_identities` — list linked identities, active sign-in counts, and role presence
+- `sync-now` — trigger an immediate roster sync and access mirror push
+- `revoke-subject` — revoke all active sign-ins for an external subject or guest admission
+- `list-identities` — list linked identities, active sign-in counts, and role presence
 
 ## Development & Verification
 

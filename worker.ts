@@ -71,7 +71,7 @@ function statusTool() {
 
 function syncNowTool() {
   return defineTool({
-    name: "sync_now",
+    name: "sync-now",
     description:
       `Triggers an immediate external directory roster/group sync and access-mirror push (${CONNECTION_FROM}; ` +
       "needs Admin at Global).",
@@ -89,7 +89,7 @@ function syncNowTool() {
 
 function revokeSubjectTool() {
   return defineTool({
-    name: "revoke_subject",
+    name: "revoke-subject",
     description:
       "Revokes all active Pi Roam sign-ins for an external subject and updates the mirrored access set " +
       `(${CONNECTION_FROM}; needs Admin at Global).`,
@@ -122,7 +122,7 @@ function revokeSubjectTool() {
 
 function listIdentitiesTool() {
   return defineTool({
-    name: "list_identities",
+    name: "list-identities",
     description:
       `Lists linked external identities, active sign-in counts, and role presence (${CONNECTION_FROM}; ` +
       "needs Admin at Global; never returns tokens or secrets).",
