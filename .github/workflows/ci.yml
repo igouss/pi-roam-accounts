@@ -25,6 +25,5 @@ jobs:
           cache: "npm"
       - run: npm ci --ignore-scripts
       - run: npm run check
-      - run: npm run test:server
-      - run: npm run test:page
+      - run: npm test
       - uses: igouss/arch-check@v0.6.0

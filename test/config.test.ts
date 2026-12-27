@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import { readEnvSecret } from "../config-store.ts";
 
 const SECRET_ENV_KEYS = [
@@ -14,21 +14,31 @@ const SECRET_ENV_KEYS = [
   "PI_ROAM_ACCOUNTS_PROXY_SECRET_FILE",
 ] as const;
 
-const savedEnv = new Map<string, string | undefined>();
-for (const key of SECRET_ENV_KEYS) {
-  savedEnv.set(key, process.env[key]);
-}
+type SecretEnvKey = (typeof SECRET_ENV_KEYS)[number];
 
-afterEach(() => {
+function withEnv<T>(overrides: Partial<Record<SecretEnvKey, string | undefined>>, fn: () => T): T {
+  const saved = new Map<SecretEnvKey, string | undefined>();
   for (const key of SECRET_ENV_KEYS) {
-    const prev = savedEnv.get(key);
-    if (prev === undefined) {
+    saved.set(key, process.env[key]);
+    const next = overrides[key];
+    if (next === undefined) {
       delete process.env[key];
     } else {
-      process.env[key] = prev;
+      process.env[key] = next;
     }
   }
-});
+  try {
+    return fn();
+  } finally {
+    for (const [key, prev] of saved) {
+      if (prev === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = prev;
+      }
+    }
+  }
+}
 
 describe("config-store.ts *_FILE secret resolution", () => {
   it("reads directoryToken, accessSecret, and proxySecret from *_FILE env vars with fallback", () => {
@@ -59,20 +69,26 @@ describe("config-store.ts *_FILE secret resolution", () => {
         const path = join(dir, filename);
         writeFileSync(path, `  file-${filename}\n`, { mode: 0o600 });
 
-        process.env[fileVar] = path;
-        process.env[inlineVar] = `inline-${filename}`;
-        assert.equal(readEnvSecret(slot), `file-${filename}`);
+        withEnv({ [fileVar]: path, [inlineVar]: `inline-${filename}` }, () => {
+          assert.equal(readEnvSecret(slot), `file-${filename}`);
+        });
 
-        process.env[fileVar] = join(dir, `missing-${filename}`);
-        assert.equal(readEnvSecret(slot), `inline-${filename}`);
+        withEnv(
+          { [fileVar]: join(dir, `missing-${filename}`), [inlineVar]: `inline-${filename}` },
+          () => {
+            assert.equal(readEnvSecret(slot), `inline-${filename}`);
+          },
+        );
 
-        delete process.env[inlineVar];
-        assert.equal(readEnvSecret(slot), undefined);
+        withEnv({ [fileVar]: join(dir, `missing-${filename}`) }, () => {
+          assert.equal(readEnvSecret(slot), undefined);
+        });
 
         const emptyPath = join(dir, `empty-${filename}`);
         writeFileSync(emptyPath, "  \n", { mode: 0o600 });
-        process.env[fileVar] = emptyPath;
-        assert.equal(readEnvSecret(slot), undefined);
+        withEnv({ [fileVar]: emptyPath }, () => {
+          assert.equal(readEnvSecret(slot), undefined);
+        });
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });

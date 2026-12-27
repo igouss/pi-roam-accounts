@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as ctx, until } from "@earendil-works/pi-roam/v1";
 import { People, PluginGroupSources } from "@earendil-works/pi-roam/v1/server";
 import { SignInFlow, SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
@@ -25,63 +25,88 @@ interface MockGroup {
   readonly members?: readonly string[];
 }
 
-interface MockDirectoryState {
-  users: MockUser[];
-  groups: MockGroup[];
-  requiredToken: string;
-  failStatus: number | null;
-  redirect: boolean;
+type MockDirectoryMode =
+  | {
+      readonly kind: "ok";
+      readonly users: readonly MockUser[];
+      readonly groups: readonly MockGroup[];
+    }
+  | { readonly kind: "redirect"; readonly location: string }
+  | { readonly kind: "error"; readonly status: number };
+
+interface MockDirectoryHandle {
+  readonly url: string;
+  readonly setMode: (next: MockDirectoryMode) => void;
 }
 
-async function startMockDirectory(initial: MockDirectoryState): Promise<{
-  readonly url: string;
-  readonly state: MockDirectoryState;
-  readonly close: () => Promise<void>;
-}> {
-  const state = initial;
-  const server: Server = createServer((req, res) => {
-    if (state.redirect) {
-      res.writeHead(302, { location: "https://evil.example.com/steal" });
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+
+function handleMockDirectoryRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  requiredToken: string,
+  mode: MockDirectoryMode,
+): void {
+  if (mode.kind === "redirect") {
+    res.writeHead(302, { location: mode.location });
+    res.end();
+    return;
+  }
+  const auth = req.headers.authorization ?? "";
+  if (requiredToken.length > 0 && auth !== `Bearer ${requiredToken}`) {
+    sendJson(res, 401, { error: "unauthorized" });
+    return;
+  }
+  switch (mode.kind) {
+    case "error": {
+      sendJson(res, mode.status, { error: "unavailable" });
+      return;
+    }
+    case "ok": {
+      if (req.url === "/v1/users") {
+        sendJson(res, 200, { users: mode.users });
+        return;
+      }
+      if (req.url === "/v1/groups") {
+        sendJson(res, 200, { groups: mode.groups });
+        return;
+      }
+      res.writeHead(404);
       res.end();
       return;
     }
-    const auth = req.headers.authorization ?? "";
-    if (state.requiredToken.length > 0 && auth !== `Bearer ${state.requiredToken}`) {
-      res.writeHead(401, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: "unauthorized" }));
-      return;
-    }
-    if (state.failStatus !== null) {
-      res.writeHead(state.failStatus, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: "unavailable" }));
-      return;
-    }
-    if (req.url === "/v1/users") {
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ users: state.users }));
-      return;
-    }
-    if (req.url === "/v1/groups") {
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ groups: state.groups }));
-      return;
-    }
-    res.writeHead(404);
-    res.end();
+  }
+}
+
+async function withMockDirectory<T>(
+  requiredToken: string,
+  initialMode: MockDirectoryMode,
+  fn: (dir: MockDirectoryHandle) => Promise<T>,
+): Promise<T> {
+  let mode = initialMode;
+  const server: Server = createServer((req, res) => {
+    handleMockDirectoryRequest(req, res, requiredToken, mode);
   });
 
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", () => resolve());
   });
   const addr = server.address() as AddressInfo;
-  return {
-    url: `http://127.0.0.1:${addr.port}`,
-    state,
-    close: () =>
-      new Promise<void>((resolve, reject) => {
-        server.close((err) => (err ? reject(err) : resolve()));
-      }),
-  };
+  try {
+    return await fn({
+      url: `http://127.0.0.1:${addr.port}`,
+      setMode: (next) => {
+        mode = next;
+      },
+    });
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  }
 }
 
 const ENV_KEYS = [
@@ -96,172 +121,209 @@ const ENV_KEYS = [
   "PI_ROAM_ACCOUNTS_ENABLED",
 ] as const;
 
-const savedEnv = new Map<string, string | undefined>();
-for (const key of ENV_KEYS) {
-  savedEnv.set(key, process.env[key]);
+type EnvKey = (typeof ENV_KEYS)[number];
+
+async function withEnv<T>(env: Partial<Record<EnvKey, string>>, fn: () => Promise<T>): Promise<T> {
+  const saved = new Map<EnvKey, string | undefined>();
+  for (const key of ENV_KEYS) {
+    saved.set(key, process.env[key]);
+    process.env[key] = env[key] ?? "";
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const [key, prev] of saved) {
+      if (prev === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = prev;
+      }
+    }
+  }
 }
 
-afterEach(() => {
-  for (const key of ENV_KEYS) {
-    process.env[key] = savedEnv.get(key) ?? "";
-  }
-});
-
 describe("Slice 2 — External Directory Roster & Group Sync", () => {
-  it("rejects redirects and unauthorized responses in idp-client.ts", async () => {
-    const dir = await startMockDirectory({
-      users: [{ subject: "alice@example.com", name: "Alice" }],
-      groups: [],
-      requiredToken: "dir-secret",
-      failStatus: null,
-      redirect: true,
-    });
-    try {
-      await assert.rejects(
-        fetchDirectorySnapshot(dir.url, "dir-secret", "", ctx),
-        DirectoryClientError,
-      );
+  it("rejects redirects in idp-client.ts", async () => {
+    await withMockDirectory(
+      "dir-secret",
+      { kind: "redirect", location: "https://evil.example.com/steal" },
+      async (dir) => {
+        await assert.rejects(
+          fetchDirectorySnapshot(dir.url, "dir-secret", "", ctx),
+          DirectoryClientError,
+        );
+      },
+    );
+  });
 
-      dir.state.redirect = false;
-      await assert.rejects(
-        fetchDirectorySnapshot(dir.url, "wrong-token", "", ctx),
-        (err: unknown) => err instanceof DirectoryClientError && err.status === 401,
-      );
-    } finally {
-      await dir.close();
-    }
+  it("rejects unauthorized responses in idp-client.ts", async () => {
+    await withMockDirectory(
+      "dir-secret",
+      { kind: "ok", users: [{ subject: "alice@example.com", name: "Alice" }], groups: [] },
+      async (dir) => {
+        await assert.rejects(
+          fetchDirectorySnapshot(dir.url, "wrong-token", "", ctx),
+          (err: unknown) => err instanceof DirectoryClientError && err.status === 401,
+        );
+      },
+    );
   });
 
   it("syncs users and groups, updates renamed users cleanly, revokes disabled users, and fails closed on disconnect", async () => {
-    const dir = await startMockDirectory({
-      users: [
-        { subject: "owner@example.com", name: "Machine Owner", groups: ["eng"] },
-        { subject: "alice@example.com", name: "Alice Original", groups: ["eng"] },
-        { subject: "bob@example.com", name: "Bob Builder" },
-      ],
-      groups: [
-        { id: "eng", name: "Engineering", members: ["alice@example.com"] },
-        { id: "ops", name: "Operations", members: ["bob@example.com"] },
-      ],
-      requiredToken: "dir-token-123",
-      failStatus: null,
-      redirect: false,
-    });
+    const initialGroups: readonly MockGroup[] = [
+      { id: "eng", name: "Engineering", members: ["alice@example.com"] },
+      { id: "ops", name: "Operations", members: ["bob@example.com"] },
+    ];
+    await withMockDirectory(
+      "dir-token-123",
+      {
+        kind: "ok",
+        users: [
+          { subject: "owner@example.com", name: "Machine Owner", groups: ["eng"] },
+          { subject: "alice@example.com", name: "Alice Original", groups: ["eng"] },
+          { subject: "bob@example.com", name: "Bob Builder" },
+        ],
+        groups: initialGroups,
+      },
+      async (dir) => {
+        await withEnv(
+          {
+            PI_ROAM_PUBLIC_URL: "https://pi-roam.mist-walleye.ts.net",
+            PI_ROAM_ACCOUNTS_OWNER: "owner@example.com",
+            PI_ROAM_ACCOUNTS_DIRECTORY_URL: dir.url,
+            PI_ROAM_ACCOUNTS_DIRECTORY_TOKEN: "dir-token-123",
+            PI_ROAM_ACCOUNTS_DIRECTORY_SCOPE: "tailnet",
+            PI_ROAM_ACCOUNTS_ENABLED: "true",
+          },
+          async () => {
+            const staged = await stagePlugin();
+            const server = await testServer({ plugins: [staged.dir] }, ctx);
+            try {
+              const runtime = await server.host.get(AccountsRuntime, {}, ctx);
+              const groupSources = await server.host.registry(PluginGroupSources, ctx);
+              const flow = await server.host.get(SignInFlow, {}, ctx);
+              const people = await server.host.get(People, {}, ctx);
+              const signIns = await server.host.get(SignIns, {}, ctx);
 
-    process.env.PI_ROAM_PUBLIC_URL = "https://pi-roam.mist-walleye.ts.net";
-    process.env.PI_ROAM_ACCOUNTS_OWNER = "owner@example.com";
-    process.env.PI_ROAM_ACCOUNTS_DIRECTORY_URL = dir.url;
-    process.env.PI_ROAM_ACCOUNTS_DIRECTORY_TOKEN = "dir-token-123";
-    process.env.PI_ROAM_ACCOUNTS_DIRECTORY_SCOPE = "tailnet";
-    process.env.PI_ROAM_ACCOUNTS_ENABLED = "true";
+              await until(
+                groupSources,
+                (sources) =>
+                  [...sources.values()].some(
+                    (entry) =>
+                      entry.value.kind === "verified" &&
+                      entry.value.source.plugin === accountsPlugin.name &&
+                      entry.value.source.scope === "tailnet",
+                  ),
+                ctx,
+              );
 
-    const staged = await stagePlugin();
-    const server = await testServer({ plugins: [staged.dir] }, ctx);
-    try {
-      const runtime = await server.host.get(AccountsRuntime, {}, ctx);
-      const groupSources = await server.host.registry(PluginGroupSources, ctx);
-      const flow = await server.host.get(SignInFlow, {}, ctx);
-      const people = await server.host.get(People, {}, ctx);
-      const signIns = await server.host.get(SignIns, {}, ctx);
+              const alicePersonId = await flow.personOf(
+                { provider: ACCOUNTS_PROVIDER, subject: "alice@example.com" },
+                ctx,
+              );
+              const bobPersonId = await flow.personOf(
+                { provider: ACCOUNTS_PROVIDER, subject: "bob@example.com" },
+                ctx,
+              );
+              assert.ok(alicePersonId !== null, "expected Alice to be synced into Pi Roam people");
+              assert.ok(bobPersonId !== null, "expected Bob to be synced into Pi Roam people");
+              assert.equal(
+                (await people.named({ person: alicePersonId }, ctx))?.name,
+                "Alice Original",
+              );
 
-      await until(
-        groupSources,
-        (sources) =>
-          [...sources.values()].some(
-            (entry) =>
-              entry.value.kind === "verified" &&
-              entry.value.source.plugin === accountsPlugin.name &&
-              entry.value.source.scope === "tailnet",
-          ),
-        ctx,
-      );
+              const ownerSynced = await flow.personOf(
+                { provider: ACCOUNTS_PROVIDER, subject: "owner@example.com" },
+                ctx,
+              );
+              assert.equal(
+                ownerSynced,
+                null,
+                "owner identity must be excluded from synced roster people",
+              );
 
-      const alicePersonId = await flow.personOf(
-        { provider: ACCOUNTS_PROVIDER, subject: "alice@example.com" },
-        ctx,
-      );
-      const bobPersonId = await flow.personOf(
-        { provider: ACCOUNTS_PROVIDER, subject: "bob@example.com" },
-        ctx,
-      );
-      assert.ok(alicePersonId !== null, "expected Alice to be synced into Pi Roam people");
-      assert.ok(bobPersonId !== null, "expected Bob to be synced into Pi Roam people");
-      assert.equal((await people.named({ person: alicePersonId }, ctx))?.name, "Alice Original");
+              const bobIssued = await signIns.issue(
+                {
+                  person: bobPersonId,
+                  name: "Bob Builder",
+                  provider: ACCOUNTS_PROVIDER,
+                  subject: "bob@example.com",
+                  label: "Tailscale · Bob",
+                  kind: "browser",
+                },
+                ctx,
+              );
+              assert.notEqual(await signIns.verify(bobIssued.token, ctx), null);
 
-      const ownerSynced = await flow.personOf(
-        { provider: ACCOUNTS_PROVIDER, subject: "owner@example.com" },
-        ctx,
-      );
-      assert.equal(ownerSynced, null, "owner identity must be excluded from synced roster people");
+              dir.setMode({
+                kind: "ok",
+                users: [
+                  { subject: "owner@example.com", name: "Machine Owner", groups: ["eng"] },
+                  { subject: "alice@example.com", name: "Alice Renamed", groups: ["eng"] },
+                  { subject: "bob@example.com", name: "Bob Builder", disabled: true },
+                ],
+                groups: initialGroups,
+              });
+              const syncResult = await runtime.syncNow({}, ctx);
+              assert.equal(syncResult.ok, true);
+              assert.equal(syncResult.syncedUsers, 2);
+              assert.equal(syncResult.syncedGroups, 2);
 
-      const bobIssued = await signIns.issue(
-        {
-          person: bobPersonId,
-          name: "Bob Builder",
-          provider: ACCOUNTS_PROVIDER,
-          subject: "bob@example.com",
-          label: "Tailscale · Bob",
-          kind: "browser",
-        },
-        ctx,
-      );
-      assert.notEqual(await signIns.verify(bobIssued.token, ctx), null);
+              const aliceAfter = await flow.personOf(
+                { provider: ACCOUNTS_PROVIDER, subject: "alice@example.com" },
+                ctx,
+              );
+              assert.equal(aliceAfter, alicePersonId);
+              assert.equal(
+                (await people.named({ person: alicePersonId }, ctx))?.name,
+                "Alice Renamed",
+              );
 
-      dir.state.users = [
-        { subject: "owner@example.com", name: "Machine Owner", groups: ["eng"] },
-        { subject: "alice@example.com", name: "Alice Renamed", groups: ["eng"] },
-        { subject: "bob@example.com", name: "Bob Builder", disabled: true },
-      ];
-      const syncResult = await runtime.syncNow({}, ctx);
-      assert.equal(syncResult.ok, true);
-      assert.equal(syncResult.syncedUsers, 2);
-      assert.equal(syncResult.syncedGroups, 2);
+              assert.equal(
+                await signIns.verify(bobIssued.token, ctx),
+                null,
+                "disabled directory user must have active sign-ins revoked",
+              );
 
-      const aliceAfter = await flow.personOf(
-        { provider: ACCOUNTS_PROVIDER, subject: "alice@example.com" },
-        ctx,
-      );
-      assert.equal(aliceAfter, alicePersonId);
-      assert.equal((await people.named({ person: alicePersonId }, ctx))?.name, "Alice Renamed");
+              const config = await server.host.get(AccountsConfig, {}, ctx);
+              const seededConnection = (await server.host.registry(PluginGroupSources, ctx)).value;
+              assert.ok(
+                [...seededConnection.values()].some(
+                  (s) => s.value.source.plugin === accountsPlugin.name,
+                ),
+              );
 
-      assert.equal(
-        await signIns.verify(bobIssued.token, ctx),
-        null,
-        "disabled directory user must have active sign-ins revoked",
-      );
+              await config.applyPolicy(
+                {
+                  enabled: false,
+                  publicUrl: "https://pi-roam.mist-walleye.ts.net",
+                  ownerIdentity: "owner@example.com",
+                  autoProvision: "person",
+                  directoryUrl: dir.url,
+                  directoryScope: "tailnet",
+                  accessMirrorUrl: "",
+                  syncIntervalSeconds: "300",
+                },
+                ctx,
+              );
 
-      const config = await server.host.get(AccountsConfig, {}, ctx);
-      const seededConnection = (await server.host.registry(PluginGroupSources, ctx)).value;
-      assert.ok(
-        [...seededConnection.values()].some((s) => s.value.source.plugin === accountsPlugin.name),
-      );
-
-      await config.applyPolicy(
-        {
-          enabled: false,
-          publicUrl: "https://pi-roam.mist-walleye.ts.net",
-          ownerIdentity: "owner@example.com",
-          autoProvision: "person",
-          directoryUrl: dir.url,
-          directoryScope: "tailnet",
-          accessMirrorUrl: "",
-          syncIntervalSeconds: "300",
-        },
-        ctx,
-      );
-
-      await until(
-        groupSources,
-        (sources) =>
-          ![...sources.values()].some((entry) => entry.value.source.plugin === accountsPlugin.name),
-        ctx,
-      );
-      await until(runtime.health, (h) => h.status === "disabled", ctx);
-      assert.equal(AccountConnection.name, "igouss.accounts.connection");
-    } finally {
-      await server.close(ctx);
-      await staged.cleanup();
-      await dir.close();
-    }
+              await until(
+                groupSources,
+                (sources) =>
+                  ![...sources.values()].some(
+                    (entry) => entry.value.source.plugin === accountsPlugin.name,
+                  ),
+                ctx,
+              );
+              await until(runtime.health, (h) => h.status === "disabled", ctx);
+              assert.equal(AccountConnection.name, "igouss.accounts.connection");
+            } finally {
+              await server.close(ctx);
+              await staged.cleanup();
+            }
+          },
+        );
+      },
+    );
   });
 });

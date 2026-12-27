@@ -35,7 +35,20 @@
         "noUnusedImports": "error",
         "noUnusedPrivateClassMembers": "error",
         "noUnusedVariables": "error",
-        "useImportExtensions": "error"
+        "useImportExtensions": "error",
+        "useExhaustiveDependencies": {
+          "level": "error",
+          "options": {
+            "hooks": [
+              {
+                "name": "useMakeState",
+                "closureIndex": 1,
+                "dependenciesIndex": 2
+              }
+            ]
+          }
+        },
+        "noSwitchDeclarations": "error"
       },
       "performance": {
         "noAccumulatingSpread": "error",
@@ -76,7 +89,8 @@
         "useNumberNamespace": "error",
         "useShorthandAssign": "error",
         "useSingleVarDeclarator": "error",
-        "useTemplate": "error"
+        "useTemplate": "error",
+        "useNodeAssertStrict": "error"
       },
       "suspicious": {
         "noConsole": "error",
@@ -88,13 +102,143 @@
         "noShadowRestrictedNames": "error",
         "noSkippedTests": "error",
         "noVar": "error",
-        "useAwait": "error"
+        "useAwait": "error",
+        "noImportCycles": "error",
+        "noDuplicateDependencies": "error",
+        "noDeprecatedImports": "error",
+        "noExportsInTest": "error",
+        "noFallthroughSwitchClause": "error",
+        "noImplicitAnyLet": "error"
+      },
+      "nursery": {
+        "noTestHooks": "error",
+        "noMutableExports": "error",
+        "useExhaustiveSwitchCases": "error",
+        "noNestedSwitch": "error",
+        "noReturnInTest": "error"
       }
+    },
+    "domains": {
+      "react": "recommended"
     }
   },
   "javascript": {
     "formatter": {
       "quoteStyle": "double"
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["plugin.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["node:*", "./*", "../*"],
+                    "message": "Kit unit `plugin.ts` must not import Node I/O or local plugin modules."
+                  }
+                ]
+              }
+            }
+          },
+          "correctness": {
+            "noNodejsModules": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["messages.ts", "contract.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "node:*",
+                      "./*",
+                      "../*",
+                      "!./plugin.ts",
+                      "!./messages.ts",
+                      "!./contract.ts"
+                    ],
+                    "message": "API unit must not import Node I/O or outer entry modules."
+                  }
+                ]
+              }
+            }
+          },
+          "correctness": {
+            "noNodejsModules": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["*.tsx", "!test/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "error"
+          },
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@earendil-works/pi-roam/v1/server",
+                      "@earendil-works/pi-roam/v1/server/*",
+                      "./server.ts",
+                      "./*.server.ts",
+                      "./worker.ts"
+                    ],
+                    "message": "Browser UI facet must not import server-only or worker modules."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["worker.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["node:path", "node:path/*", "path", "path/*"],
+                    "message": "Worker facet must not import node:path; remote machine paths use Pi Roam /v1 path helpers."
+                  },
+                  {
+                    "group": [
+                      "react",
+                      "react/*",
+                      "@earendil-works/elanor-react",
+                      "./web.tsx",
+                      "./*.tsx"
+                    ],
+                    "message": "Worker facet must not import browser UI or React modules."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
