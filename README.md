@@ -1,4 +1,4 @@
-# External Accounts (`igouss.accounts`)
+# External Accounts
 
 Self-hosted external account management for Pi Roam: Tailscale Serve identity federation, external user/group directory sync, relayed identities, guest invite admissions, public URLs, and access-revocation mirroring.
 

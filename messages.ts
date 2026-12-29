@@ -68,5 +68,9 @@ export const messages = accountsPlugin.messages({
     signInButton: "Sign in",
     signedOutTitle: "Signed out",
     signedOutBody: "You have been signed out of Pi Roam.",
+    cardStatus: "Checked external accounts status",
+    cardSyncNow: "Synced external accounts roster",
+    cardRevokeSubject: "Revoked external identity",
+    cardListIdentities: "Listed external identities",
   },
 });
