@@ -50,7 +50,6 @@ describe("igouss.accounts RestoreCarryOvers", () => {
         const exported = await entry.value.exported(rootCtx);
         assert.ok(exported !== null, "expected non-null exported carry-over record");
 
-        // Clear settings and vault secrets to simulate restoring onto a fresh Pi.
         await config.configure(
           {
             thing: connectionId,
