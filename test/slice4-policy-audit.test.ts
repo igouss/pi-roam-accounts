@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { dirname, resolve } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { SignInFlow, SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
@@ -10,47 +12,28 @@ import {
   testServer,
   thingsStore,
 } from "@earendil-works/pi-roam/v1/testing";
+import { stagePlugin, withEnv as withKitEnv } from "@igouss/pi-roam-kit/testing";
 import { AccountsConfig } from "../contract.server.ts";
 import { AccountConnection } from "../contract.ts";
 import { ACCOUNTS_PROVIDER } from "../plugin.ts";
-import { stagePlugin } from "./stage-plugin.ts";
 
+const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TEST_BY = { kind: "plugin" as const, plugin: ids.plugin("test.policy") };
 
-const ENV_KEYS = [
-  "PI_ROAM_PUBLIC_URL",
-  "PI_ROAM_ACCOUNTS_OWNER",
-  "PI_ROAM_ACCOUNTS_AUTO_PROVISION",
-  "PI_ROAM_ACCOUNTS_DIRECTORY_URL",
-  "PI_ROAM_ACCOUNTS_DIRECTORY_SCOPE",
-  "PI_ROAM_ACCOUNTS_ENABLED",
-] as const;
-
-type EnvKey = (typeof ENV_KEYS)[number];
-
-async function withEnv<T>(env: Partial<Record<EnvKey, string>>, fn: () => Promise<T>): Promise<T> {
-  const saved = new Map<EnvKey, string | undefined>();
-  for (const key of ENV_KEYS) {
-    saved.set(key, process.env[key]);
-    process.env[key] = env[key] ?? "";
-  }
-  try {
-    return await fn();
-  } finally {
-    for (const [key, prev] of saved) {
-      if (prev === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = prev;
-      }
-    }
-  }
-}
+const CLEARED_ENV = {
+  PI_ROAM_PUBLIC_URL: "",
+  PI_ROAM_ACCOUNTS_OWNER: "",
+  PI_ROAM_ACCOUNTS_AUTO_PROVISION: "",
+  PI_ROAM_ACCOUNTS_DIRECTORY_URL: "",
+  PI_ROAM_ACCOUNTS_DIRECTORY_SCOPE: "",
+  PI_ROAM_ACCOUNTS_ENABLED: "",
+} as const;
 
 describe("Slice 4 — Declarative Policy Reconciliation and Admin Identity Controls", () => {
   it("loads declarative env configuration with zero manual UI clicks and supports policy updates + identity audit/revocation", async () => {
-    await withEnv(
+    await withKitEnv(
       {
+        ...CLEARED_ENV,
         PI_ROAM_PUBLIC_URL: "https://devbox.mist-walleye.ts.net",
         PI_ROAM_ACCOUNTS_OWNER: "owner@example.com",
         PI_ROAM_ACCOUNTS_AUTO_PROVISION: "person",
@@ -58,7 +41,7 @@ describe("Slice 4 — Declarative Policy Reconciliation and Admin Identity Contr
         PI_ROAM_ACCOUNTS_ENABLED: "true",
       },
       async () => {
-        const staged = await stagePlugin();
+        const staged = await stagePlugin({ root: PLUGIN_ROOT, prefix: "pi-roam-accounts-" });
         const server = await testServer({ plugins: [staged.dir] }, ctx);
         try {
           const owner = await machineOwner(server, ctx);

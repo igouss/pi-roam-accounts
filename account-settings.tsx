@@ -1,16 +1,23 @@
-import { Button, Field, Input, Notice, Stack, Switch, Text } from "@earendil-works/elanor-react";
+import { Button, Field, Input, Notice, Stack, Text } from "@earendil-works/elanor-react";
 import {
   type Access,
+  ConfirmSheet,
   ErrorLine,
   RowHeading,
   RowList,
   RowNote,
   type ThingSettingsProps,
-  useAction,
-  useMe,
   useMessages,
   ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
+import { formatEpoch, parseIntRange, secretUpdateOf } from "@igouss/pi-roam-kit/form";
+import {
+  SwitchRow,
+  useIsOwner,
+  useSafeAction,
+  useSettingsDraft,
+  VaultSecretField,
+} from "@igouss/pi-roam-kit/web";
 import { useState } from "react";
 import type {
   AccountConnection,
@@ -20,7 +27,6 @@ import type {
   ConnectionStatus,
   ConnectionTestResult,
   IdentityAuditRow,
-  SecretUpdate,
   SyncNowResult,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -65,24 +71,6 @@ function draftFromSettings(settings: AccountSettings): ConfigDraft {
   };
 }
 
-function secretUpdateOf(input: string, clear: boolean): SecretUpdate {
-  if (clear) {
-    return { kind: "clear" };
-  }
-  const trimmed = input.trim();
-  if (trimmed.length > 0) {
-    return { kind: "set", value: trimmed };
-  }
-  return { kind: "keep" };
-}
-
-function formatEpoch(epochMs: number | null, neverLabel: string): string {
-  if (epochMs === null) {
-    return neverLabel;
-  }
-  return new Date(epochMs).toLocaleString();
-}
-
 function statusMessageKey(
   status: ConnectionStatus,
 ): "statusDisabled" | "statusIdle" | "statusHealthy" | "statusDegraded" | "statusError" {
@@ -106,10 +94,9 @@ export function AccountConnectionSettings({
   readOnly,
 }: ThingSettingsProps<typeof AccountConnection, typeof SETTINGS_READ>) {
   const { t } = useMessages(messages);
-  const me = useMe();
   const manage = held.can.manage;
   const { settings, health, identities } = held.data;
-  const isOwner = !readOnly && me?.kind === "person" && me.owner;
+  const isOwner = useIsOwner(readOnly);
 
   if (manage === undefined) {
     return null;
@@ -177,12 +164,12 @@ function ActionsSection({
 }: {
   readonly isOwner: boolean;
   readonly manage: Managed;
-  readonly owner: Parameters<typeof useAction>[0];
+  readonly owner: Parameters<typeof useSafeAction>[0];
   readonly readOnly: boolean;
 }) {
   const { t } = useMessages(messages);
-  const testAction = useAction(owner);
-  const syncAction = useAction(owner);
+  const testAction = useSafeAction(owner);
+  const syncAction = useSafeAction(owner);
   const [testResult, setTestResult] = useState<ConnectionTestResult>();
   const [syncResult, setSyncResult] = useState<SyncNowResult>();
 
@@ -197,16 +184,7 @@ function ActionsSection({
         <Stack direction="row" gap="xSmall" wrap="wrap">
           <Button
             data-accounts-sync-now=""
-            onClick={() => {
-              syncAction
-                .run((ctx) => manage.syncNow({}, ctx))
-                .then((res) => {
-                  if (res.kind === "done") {
-                    setSyncResult(res.value);
-                  }
-                })
-                .catch(() => undefined);
-            }}
+            onClick={() => syncAction.invoke((ctx) => manage.syncNow({}, ctx), setSyncResult)}
             pending={syncAction.pending}
           >
             {t("syncNowButton")}
@@ -214,16 +192,9 @@ function ActionsSection({
           {isOwner ? (
             <Button
               data-accounts-test-connection=""
-              onClick={() => {
-                testAction
-                  .run((ctx) => manage.testConnection({}, ctx))
-                  .then((res) => {
-                    if (res.kind === "done") {
-                      setTestResult(res.value);
-                    }
-                  })
-                  .catch(() => undefined);
-              }}
+              onClick={() =>
+                testAction.invoke((ctx) => manage.testConnection({}, ctx), setTestResult)
+              }
               pending={testAction.pending}
             >
               {t("testConnectionButton")}
@@ -258,71 +229,57 @@ function ConfigurationSection({
 }: {
   readonly isOwner: boolean;
   readonly manage: Managed;
-  readonly owner: Parameters<typeof useAction>[0];
+  readonly owner: Parameters<typeof useSafeAction>[0];
   readonly settings: AccountSettings;
 }) {
   const { t } = useMessages(messages);
-  const saveAction = useAction(owner);
-  const [draft, setDraft] = useState<ConfigDraft>();
-  const [saved, setSaved] = useState(false);
-
-  const shown = draft ?? draftFromSettings(settings);
+  const saveAction = useSafeAction(owner);
+  const { shown, isDirty, saved, updateDraft, markSaved } = useSettingsDraft(
+    settings,
+    draftFromSettings,
+  );
   const disabled = !isOwner || saveAction.pending;
 
-  const updateDraft = (patch: Partial<ConfigDraft>) => {
-    setSaved(false);
-    setDraft({ ...shown, ...patch });
-  };
+  const intervalRange = parseIntRange(shown.syncIntervalSeconds, 15, 86_400);
 
-  const parsedInterval = Number.parseInt(shown.syncIntervalSeconds, 10);
-  const validInterval =
-    Number.isInteger(parsedInterval) && parsedInterval >= 15 && parsedInterval <= 86_400;
-
-  const save = async () => {
-    if (!(isOwner && validInterval)) {
+  const save = () => {
+    if (!(isOwner && intervalRange.ok)) {
       return;
     }
-    const result = await saveAction.run((ctx) =>
-      manage.configure(
-        {
-          settings: {
-            enabled: shown.enabled,
-            publicUrl: shown.publicUrl.trim(),
-            ownerIdentity: shown.ownerIdentity.trim(),
-            autoProvision: shown.autoProvision,
-            directoryUrl: shown.directoryUrl.trim(),
-            directoryScope: shown.directoryScope.trim() || "default",
-            accessMirrorUrl: shown.accessMirrorUrl.trim(),
-            syncIntervalSeconds: parsedInterval,
-            directoryToken: secretUpdateOf(shown.directoryTokenInput, shown.clearDirectoryToken),
-            accessSecret: secretUpdateOf(shown.accessSecretInput, shown.clearAccessSecret),
-            proxySecret: secretUpdateOf(shown.proxySecretInput, shown.clearProxySecret),
+    saveAction.invoke(
+      (ctx) =>
+        manage.configure(
+          {
+            settings: {
+              enabled: shown.enabled,
+              publicUrl: shown.publicUrl.trim(),
+              ownerIdentity: shown.ownerIdentity.trim(),
+              autoProvision: shown.autoProvision,
+              directoryUrl: shown.directoryUrl.trim(),
+              directoryScope: shown.directoryScope.trim() || "default",
+              accessMirrorUrl: shown.accessMirrorUrl.trim(),
+              syncIntervalSeconds: intervalRange.value,
+              directoryToken: secretUpdateOf(shown.directoryTokenInput, shown.clearDirectoryToken),
+              accessSecret: secretUpdateOf(shown.accessSecretInput, shown.clearAccessSecret),
+              proxySecret: secretUpdateOf(shown.proxySecretInput, shown.clearProxySecret),
+            },
           },
-        },
-        ctx,
-      ),
+          ctx,
+        ),
+      () => markSaved(),
     );
-    if (result.kind === "done") {
-      setDraft(undefined);
-      setSaved(true);
-    }
   };
 
   return (
     <>
       <RowHeading>{t("configHeading")}</RowHeading>
       <Stack align="stretch" gap="xSmall">
-        <Stack align="center" direction="row" gap="xSmall">
-          <Switch.Root
-            aria-label={t("enabledLabel")}
-            checked={shown.enabled}
-            disabled={disabled}
-            onCheckedChange={(checked) => updateDraft({ enabled: checked })}
-          >
-            <Switch.Thumb />
-          </Switch.Root>
-          <Text>{t("enabledLabel")}</Text>
-        </Stack>
+        <SwitchRow
+          checked={shown.enabled}
+          disabled={disabled}
+          label={t("enabledLabel")}
+          onCheckedChange={(checked) => updateDraft({ enabled: checked })}
+        />
 
         <Field.Root>
           <Field.Label>{t("publicUrlLabel")}</Field.Label>
@@ -406,51 +363,58 @@ function ConfigurationSection({
 
         <RowHeading>{t("secretsHeading")}</RowHeading>
 
-        <SecretFieldRow
+        <VaultSecretField
           cleared={shown.clearDirectoryToken}
+          clearLabel={t("clearSecret")}
           disabled={disabled}
           hasStored={settings.hasDirectoryToken}
           label={t("directoryTokenLabel")}
+          notSetLabel={t("secretNotSet")}
           onChange={(value) =>
             updateDraft({ directoryTokenInput: value, clearDirectoryToken: false })
           }
           onClear={() => updateDraft({ directoryTokenInput: "", clearDirectoryToken: true })}
+          storedLabel={t("secretStored")}
           value={shown.directoryTokenInput}
         />
 
-        <SecretFieldRow
+        <VaultSecretField
           cleared={shown.clearAccessSecret}
+          clearLabel={t("clearSecret")}
           disabled={disabled}
           hasStored={settings.hasAccessSecret}
           label={t("accessSecretLabel")}
+          notSetLabel={t("secretNotSet")}
           onChange={(value) => updateDraft({ accessSecretInput: value, clearAccessSecret: false })}
           onClear={() => updateDraft({ accessSecretInput: "", clearAccessSecret: true })}
+          storedLabel={t("secretStored")}
           value={shown.accessSecretInput}
         />
 
-        <SecretFieldRow
+        <VaultSecretField
           cleared={shown.clearProxySecret}
+          clearLabel={t("clearSecret")}
           disabled={disabled}
           hasStored={settings.hasProxySecret}
           label={t("proxySecretLabel")}
+          notSetLabel={t("secretNotSet")}
           onChange={(value) => updateDraft({ proxySecretInput: value, clearProxySecret: false })}
           onClear={() => updateDraft({ proxySecretInput: "", clearProxySecret: true })}
+          storedLabel={t("secretStored")}
           value={shown.proxySecretInput}
         />
 
         {isOwner ? (
           <Stack align="stretch" gap="xSmall">
-            {validInterval ? null : <ErrorLine text={t("invalidSyncInterval")} />}
+            {intervalRange.ok ? null : <ErrorLine text={t("invalidSyncInterval")} />}
             <ErrorLine text={saveAction.error} />
             {saved ? <Text data-accounts-saved="">{t("savedNotice")}</Text> : null}
             <Stack align="end">
               <Button
                 data-accounts-save=""
-                disabled={draft === undefined || !validInterval}
+                disabled={!(isDirty && intervalRange.ok)}
                 hierarchy="primary"
-                onClick={() => {
-                  save().catch(() => undefined);
-                }}
+                onClick={save}
                 pending={saveAction.pending}
               >
                 {t("saveButton")}
@@ -463,47 +427,6 @@ function ConfigurationSection({
   );
 }
 
-function SecretFieldRow({
-  label,
-  value,
-  hasStored,
-  cleared,
-  disabled,
-  onChange,
-  onClear,
-}: {
-  readonly label: string;
-  readonly value: string;
-  readonly hasStored: boolean;
-  readonly cleared: boolean;
-  readonly disabled: boolean;
-  readonly onChange: (value: string) => void;
-  readonly onClear: () => void;
-}) {
-  const { t } = useMessages(messages);
-  const placeholder = hasStored && !cleared ? t("secretStored") : t("secretNotSet");
-
-  return (
-    <Stack align="end" direction="row" gap="xSmall">
-      <Field.Root>
-        <Field.Label>{label}</Field.Label>
-        <Input
-          disabled={disabled}
-          onValueChange={onChange}
-          placeholder={placeholder}
-          type="password"
-          value={value}
-        />
-      </Field.Root>
-      {hasStored && !cleared ? (
-        <Button disabled={disabled} hierarchy="tertiary" onClick={onClear}>
-          {t("clearSecret")}
-        </Button>
-      ) : null}
-    </Stack>
-  );
-}
-
 function IdentitiesSection({
   identities,
   manage,
@@ -512,12 +435,13 @@ function IdentitiesSection({
 }: {
   readonly identities: readonly IdentityAuditRow[];
   readonly manage: Managed;
-  readonly owner: Parameters<typeof useAction>[0];
+  readonly owner: Parameters<typeof useSafeAction>[0];
   readonly readOnly: boolean;
 }) {
   const { t } = useMessages(messages);
-  const revokeAction = useAction(owner);
+  const revokeAction = useSafeAction(owner);
   const [revokedSubject, setRevokedSubject] = useState<string>();
+  const [confirmRow, setConfirmRow] = useState<IdentityAuditRow>();
 
   return (
     <>
@@ -547,18 +471,7 @@ function IdentitiesSection({
                 <Button
                   disabled={revokeAction.pending}
                   hierarchy="tertiary"
-                  onClick={() => {
-                    revokeAction
-                      .run((ctx) =>
-                        manage.revokeSubject({ provider: row.provider, subject: row.subject }, ctx),
-                      )
-                      .then((res) => {
-                        if (res.kind === "done") {
-                          setRevokedSubject(row.subject);
-                        }
-                      })
-                      .catch(() => undefined);
-                  }}
+                  onClick={() => setConfirmRow(row)}
                   semantic="negative"
                 >
                   {t("revokeButton")}
@@ -568,6 +481,22 @@ function IdentitiesSection({
           ))
         )}
       </Stack>
+      {confirmRow === undefined ? null : (
+        <ConfirmSheet
+          act={t("revokeButton")}
+          onClose={() => setConfirmRow(undefined)}
+          onConfirm={async (ctx) => {
+            await manage.revokeSubject(
+              { provider: confirmRow.provider, subject: confirmRow.subject },
+              ctx,
+            );
+            setRevokedSubject(confirmRow.subject);
+            setConfirmRow(undefined);
+          }}
+          text={t("revokeConfirmHint")}
+          title={t("revokeConfirmNamed", confirmRow.subject)}
+        />
+      )}
     </>
   );
 }

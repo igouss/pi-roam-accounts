@@ -1,18 +1,22 @@
 import assert from "node:assert/strict";
+import { dirname, resolve } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx, until } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { RestoreCarryOvers } from "@earendil-works/pi-roam/v1/server/backup";
 import { owner as machineOwner, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { stagePlugin } from "@igouss/pi-roam-kit/testing";
 import { AccountsConfig } from "../contract.server.ts";
 import { AccountConnection } from "../contract.ts";
 import { accountsPlugin } from "../plugin.ts";
-import { stagePlugin } from "./stage-plugin.ts";
+
+const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("igouss.accounts RestoreCarryOvers", () => {
   it("exports configured external accounts settings and vault secrets and re-applies them cleanly", async () => {
-    const staged = await stagePlugin();
+    const staged = await stagePlugin({ root: PLUGIN_ROOT, prefix: "pi-roam-accounts-" });
     const server = await testServer({ plugins: [staged.dir] }, ctx);
     try {
       await machineOwner(server, ctx);

@@ -1,26 +1,10 @@
-import {
-  bool,
-  type Ctx,
-  type FacetHost,
-  forbidden,
-  int,
-  type MessageData,
-  type PersonId,
-  type PiRoamPrincipal,
-  str,
-} from "@earendil-works/pi-roam/v1";
-import {
-  type Applied,
-  callerKey,
-  OwnerAccess,
-  thingServer,
-} from "@earendil-works/pi-roam/v1/server";
+import { bool, type FacetHost, int, type PiRoamPrincipal, str } from "@earendil-works/pi-roam/v1";
+import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import { createPolicyValue, requireOwner } from "@igouss/pi-roam-kit/server/config";
 import { AccountsConfig, AccountsRuntime } from "./contract.server.ts";
 import { AccountConnection, AutoProvisionPolicy } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { ACCOUNTS_PROVIDER } from "./plugin.ts";
-
-const WRITTEN: Applied = { kind: "written" };
 
 const POLICY_FIELDS = {
   enabled: bool(),
@@ -32,35 +16,6 @@ const POLICY_FIELDS = {
   accessMirrorUrl: str({ max: 512 }),
   syncIntervalSeconds: int({ min: 15, max: 86_400 }),
 };
-
-type PolicyFieldName = keyof typeof POLICY_FIELDS;
-const POLICY_FIELD_NAMES: readonly PolicyFieldName[] = [
-  "enabled",
-  "publicUrl",
-  "ownerIdentity",
-  "autoProvision",
-  "directoryUrl",
-  "directoryScope",
-  "accessMirrorUrl",
-  "syncIntervalSeconds",
-];
-
-async function requireOwner(
-  person: PersonId | undefined,
-  message: MessageData,
-  ctx: Ctx<PiRoamPrincipal>,
-): Promise<PersonId> {
-  if (person === undefined) {
-    throw forbidden("igouss.accounts: only the machine owner may perform this action", { message });
-  }
-  const access = await ctx.get(OwnerAccess, {
-    callerKey: callerKey({ kind: "person", person, name: "" }),
-  });
-  if (!access.owner.value) {
-    throw forbidden("igouss.accounts: only the machine owner may perform this action", { message });
-  }
-  return person;
-}
 
 /**
  * Serves the Global singleton `AccountConnection` Thing with owner-only mutations
@@ -78,11 +33,11 @@ export function serveAccountConnection(host: FacetHost<PiRoamPrincipal>): void {
         health: () => runtime.health,
         identities: () => runtime.identities,
         configure: async ({ settings }, ctx) => {
-          await requireOwner(person, messages.message("ownerOnly"), ctx);
+          await requireOwner(person, "igouss.accounts", messages.message("ownerOnly"), ctx);
           return config.configure({ thing, settings }, ctx);
         },
         testConnection: async (_args, ctx) => {
-          await requireOwner(person, messages.message("ownerOnlyTest"), ctx);
+          await requireOwner(person, "igouss.accounts", messages.message("ownerOnlyTest"), ctx);
           return runtime.testConnection({}, ctx);
         },
         syncNow: async (_args, ctx) => runtime.syncNow({}, ctx),
@@ -92,7 +47,7 @@ export function serveAccountConnection(host: FacetHost<PiRoamPrincipal>): void {
       };
     },
     policy: {
-      value: {
+      value: createPolicyValue({
         fields: POLICY_FIELDS,
         read: async (_thing, ctx) => {
           const current = (await ctx.get(AccountsConfig, {})).settings.value;
@@ -121,15 +76,8 @@ export function serveAccountConnection(host: FacetHost<PiRoamPrincipal>): void {
             syncIntervalSeconds: String(values.syncIntervalSeconds ?? current.syncIntervalSeconds),
           };
           await config.applyPolicy(next, ctx);
-          const applied: { -readonly [K in PolicyFieldName]?: Applied } = {};
-          for (const field of POLICY_FIELD_NAMES) {
-            if (values[field] !== undefined) {
-              applied[field] = WRITTEN;
-            }
-          }
-          return applied;
         },
-      },
+      }),
       lock: { withholds: [] },
     },
   });

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { dirname, resolve } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx, until, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
@@ -14,12 +16,13 @@ import {
   testServer,
   thingsStore,
 } from "@earendil-works/pi-roam/v1/testing";
+import { stagePlugin, waitFor, withEnv as withKitEnv } from "@igouss/pi-roam-kit/testing";
 import { PROXY_SECRET_HEADER, RELAY_ADMISSION_HEADER, RELAY_PRINCIPAL_HEADER } from "../auth.ts";
 import { type AccessSnapshot, AccountsConfig, AccountsRuntime } from "../contract.server.ts";
 import { AccountConnection } from "../contract.ts";
 import { ACCOUNTS_ADMISSION_PROVIDER, ACCOUNTS_PROVIDER } from "../plugin.ts";
-import { stagePlugin } from "./stage-plugin.ts";
 
+const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC_HOST = "pi-roam.mist-walleye.ts.net";
 const PUBLIC_URL = `https://${PUBLIC_HOST}`;
 const PROXY_SECRET = "relay-shared-secret-99";
@@ -40,23 +43,12 @@ const ENV_KEYS = [
 
 type EnvKey = (typeof ENV_KEYS)[number];
 
-async function withEnv<T>(env: Partial<Record<EnvKey, string>>, fn: () => Promise<T>): Promise<T> {
-  const saved = new Map<EnvKey, string | undefined>();
+function withEnv<T>(env: Partial<Record<EnvKey, string>>, fn: () => Promise<T>): Promise<T> {
+  const cleared: Record<string, string> = {};
   for (const key of ENV_KEYS) {
-    saved.set(key, process.env[key]);
-    process.env[key] = env[key] ?? "";
+    cleared[key] = "";
   }
-  try {
-    return await fn();
-  } finally {
-    for (const [key, prev] of saved) {
-      if (prev === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = prev;
-      }
-    }
-  }
+  return withKitEnv({ ...cleared, ...env }, fn);
 }
 
 async function startMockGateway(expectedSecret: string): Promise<{
@@ -87,8 +79,8 @@ async function startMockGateway(expectedSecret: string): Promise<{
     res.end();
   });
 
-  await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", () => resolve());
+  await new Promise<void>((resolveListen) => {
+    server.listen(0, "127.0.0.1", () => resolveListen());
   });
   const addr = server.address() as AddressInfo;
   return {
@@ -96,25 +88,18 @@ async function startMockGateway(expectedSecret: string): Promise<{
     snapshots,
     latest: () => snapshots.at(-1),
     close: () =>
-      new Promise<void>((resolve, reject) => {
-        server.close((err) => (err ? reject(err) : resolve()));
+      new Promise<void>((resolveClose, reject) => {
+        server.close((err) => (err ? reject(err) : resolveClose()));
       }),
   };
 }
 
-async function waitUntilCondition(
+function waitUntilCondition(
   check: () => boolean,
   label: string,
   timeoutMs = 10_000,
 ): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (check()) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  assert.fail(`Timed out waiting for: ${label}`);
+  return waitFor(check, { label, timeoutMs, intervalMs: 25 });
 }
 
 describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Config", () => {
@@ -131,7 +116,7 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
           PI_ROAM_ACCOUNTS_ENABLED: "true",
         },
         async () => {
-          const staged = await stagePlugin();
+          const staged = await stagePlugin({ root: PLUGIN_ROOT, prefix: "pi-roam-accounts-" });
           const server = await testServer({ plugins: [staged.dir] }, ctx);
           try {
             const flow = await server.host.get(SignInFlow, {}, ctx);
@@ -222,7 +207,7 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
         PI_ROAM_ACCOUNTS_ENABLED: "true",
       },
       async () => {
-        const staged = await stagePlugin();
+        const staged = await stagePlugin({ root: PLUGIN_ROOT, prefix: "pi-roam-accounts-" });
         const server = await testServer({ plugins: [staged.dir] }, ctx);
         try {
           const flow = await server.host.get(SignInFlow, {}, ctx);
@@ -340,7 +325,7 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
           PI_ROAM_ACCOUNTS_ENABLED: "true",
         },
         async () => {
-          const staged = await stagePlugin();
+          const staged = await stagePlugin({ root: PLUGIN_ROOT, prefix: "pi-roam-accounts-" });
           const server = await testServer({ plugins: [staged.dir] }, ctx);
           try {
             const owner = await machineOwner(server, ctx);
@@ -449,7 +434,7 @@ describe("Slice 3 — RelayedIdentities, Invites, Access Mirroring, and Vault Co
         PI_ROAM_ACCOUNTS_ENABLED: "true",
       },
       async () => {
-        const staged = await stagePlugin();
+        const staged = await stagePlugin({ root: PLUGIN_ROOT, prefix: "pi-roam-accounts-" });
         const server = await testServer({ plugins: [staged.dir] }, ctx);
         try {
           const owner = await machineOwner(server, ctx);

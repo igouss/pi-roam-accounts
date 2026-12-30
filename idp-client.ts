@@ -1,13 +1,15 @@
 import { arr, bool, type Context, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
 import { checkValue } from "@earendil-works/pi-roam/v1/server";
+import {
+  combineAbortTimeout,
+  DEFAULT_HTTP_TIMEOUT_MS,
+  MAX_HTTP_RESPONSE_BYTES,
+  readBoundedJson,
+} from "@igouss/pi-roam-kit/server/http";
 import { normalizeEndpointUrl, normalizeSubject } from "./auth.ts";
 import type { AccessSnapshot } from "./contract.server.ts";
 
-/** Hard ceiling on HTTP response bytes read from external directory or gateway endpoints (2 MiB). */
-export const MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024;
-
-/** Default per-request timeout for external IdP/directory and access-mirror HTTP calls. */
-export const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
+export { DEFAULT_HTTP_TIMEOUT_MS, MAX_HTTP_RESPONSE_BYTES };
 
 const RawDirectoryUser = obj({
   subject: str({ min: 1, max: 256 }),
@@ -62,65 +64,6 @@ export class DirectoryClientError extends Error {
   }
 }
 
-function buildSignal(ctx: Context, timeoutMs: number): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return ctx.abortSignal === undefined ? timeout : AbortSignal.any([ctx.abortSignal, timeout]);
-}
-
-async function readBoundedJson(
-  response: Response,
-  label: string,
-  maxBytes: number = MAX_HTTP_RESPONSE_BYTES,
-): Promise<unknown> {
-  const contentLength = response.headers.get("content-length");
-  if (contentLength !== null) {
-    const declared = Number.parseInt(contentLength, 10);
-    if (Number.isFinite(declared) && declared > maxBytes) {
-      await response.body?.cancel().catch(() => undefined);
-      throw new DirectoryClientError(`Directory ${label} response exceeded ${maxBytes} bytes`);
-    }
-  }
-
-  if (response.body === null) {
-    throw new DirectoryClientError(`Directory ${label} returned an empty body`);
-  }
-
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => undefined);
-        throw new DirectoryClientError(`Directory ${label} response exceeded ${maxBytes} bytes`);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(merged);
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    throw new DirectoryClientError(`Directory ${label} response was not valid JSON`);
-  }
-}
-
 async function fetchJsonStrict(
   url: string,
   token: string | undefined,
@@ -141,7 +84,7 @@ async function fetchJsonStrict(
       method: "GET",
       headers,
       redirect: "error",
-      signal: buildSignal(ctx, timeoutMs),
+      signal: combineAbortTimeout(ctx.abortSignal, timeoutMs),
     });
   } catch {
     throw new DirectoryClientError(`Directory ${label} request failed, redirected, or timed out`);
@@ -155,7 +98,11 @@ async function fetchJsonStrict(
     );
   }
 
-  return await readBoundedJson(response, label);
+  try {
+    return await readBoundedJson(response, `Directory ${label}`, MAX_HTTP_RESPONSE_BYTES);
+  } catch (error) {
+    throw new DirectoryClientError(error instanceof Error ? error.message : String(error));
+  }
 }
 
 function parseUsersResponse(raw: unknown): readonly DirectoryUser[] {
@@ -340,7 +287,7 @@ export async function pushAccessSnapshot(
         admissions: [...snapshot.admissions],
       }),
       redirect: "error",
-      signal: buildSignal(ctx, timeoutMs),
+      signal: combineAbortTimeout(ctx.abortSignal, timeoutMs),
     });
   } catch {
     throw new DirectoryClientError("Access mirror push failed, redirected, or timed out");

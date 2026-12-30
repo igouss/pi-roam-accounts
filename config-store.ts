@@ -1,7 +1,5 @@
-import { readFileSync } from "node:fs";
 import {
   bool,
-  type Ctx,
   type FacetHost,
   int,
   invalid,
@@ -9,26 +7,26 @@ import {
   obj,
   type PiRoamPrincipal,
   str,
-  ThingId,
   union,
 } from "@earendil-works/pi-roam/v1";
-import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
+import { VaultTokenRef } from "@igouss/pi-roam-kit/contract";
+import {
+  applySecretUpdate,
+  parseEnvBool,
+  parseEnvIntRange,
+  readEnvSecret as readKitEnvSecret,
+  readVaultSecret,
+} from "@igouss/pi-roam-kit/server/config";
 import { normalizeEndpointUrl, normalizePublicUrl } from "./auth.ts";
 import { AccountsConfig, type SecretSlot } from "./contract.server.ts";
 import {
   type AccountSettings,
   AutoProvisionPolicy,
   DEFAULT_ACCOUNT_SETTINGS,
-  type SecretUpdate,
   type SettingsChange,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { accountsPlugin } from "./plugin.ts";
-
-const VaultTokenRef = obj({
-  thing: ThingId,
-  token: str(),
-});
 
 const StoredConfigData = obj({
   configured: bool(),
@@ -79,22 +77,6 @@ const SECRET_FILE_ENV_VARS: Readonly<Record<SecretSlot, string>> = {
   proxySecret: "PI_ROAM_ACCOUNTS_PROXY_SECRET_FILE",
 };
 
-function parseEnvEnabled(): boolean {
-  const raw = process.env.PI_ROAM_ACCOUNTS_ENABLED?.trim().toLowerCase();
-  if (raw === undefined || raw.length === 0) {
-    return DEFAULT_ACCOUNT_SETTINGS.enabled;
-  }
-  return raw !== "0" && raw !== "false" && raw !== "no";
-}
-
-function parseEnvSyncInterval(): number {
-  const raw = Number.parseInt(process.env.PI_ROAM_ACCOUNTS_SYNC_INTERVAL_SEC ?? "", 10);
-  if (Number.isFinite(raw) && raw >= 15 && raw <= 86_400) {
-    return raw;
-  }
-  return DEFAULT_ACCOUNT_SETTINGS.syncIntervalSeconds;
-}
-
 /** Reads declarative environment-variable defaults (used when no stored config overrides them). */
 export function envAccountDefaults(): Omit<
   AccountSettings,
@@ -102,7 +84,7 @@ export function envAccountDefaults(): Omit<
 > {
   const autoRaw = process.env.PI_ROAM_ACCOUNTS_AUTO_PROVISION?.trim().toLowerCase();
   return {
-    enabled: parseEnvEnabled(),
+    enabled: parseEnvBool("PI_ROAM_ACCOUNTS_ENABLED", DEFAULT_ACCOUNT_SETTINGS.enabled),
     publicUrl: normalizePublicUrl(process.env.PI_ROAM_PUBLIC_URL ?? "") ?? "",
     ownerIdentity: (process.env.PI_ROAM_ACCOUNTS_OWNER ?? "").trim(),
     autoProvision: autoRaw === "none" ? "none" : DEFAULT_ACCOUNT_SETTINGS.autoProvision,
@@ -112,7 +94,12 @@ export function envAccountDefaults(): Omit<
       DEFAULT_ACCOUNT_SETTINGS.directoryScope,
     accessMirrorUrl:
       normalizeEndpointUrl(process.env.PI_ROAM_ACCOUNTS_ACCESS_MIRROR_URL ?? "") ?? "",
-    syncIntervalSeconds: parseEnvSyncInterval(),
+    syncIntervalSeconds: parseEnvIntRange(
+      "PI_ROAM_ACCOUNTS_SYNC_INTERVAL_SEC",
+      15,
+      86_400,
+      DEFAULT_ACCOUNT_SETTINGS.syncIntervalSeconds,
+    ),
   };
 }
 
@@ -169,26 +156,12 @@ export function validateSettingsChange(input: SettingsChange): {
   };
 }
 
-function readSecretFile(filePath: string): string | undefined {
-  try {
-    const content = readFileSync(filePath, "utf8").trim();
-    return content.length > 0 ? content : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Reads a declarative secret from its `*_FILE` path (preferred) or inline environment variable. */
 export function readEnvSecret(slot: SecretSlot): string | undefined {
-  const secretFile = process.env[SECRET_FILE_ENV_VARS[slot]]?.trim();
-  if (secretFile !== undefined && secretFile.length > 0) {
-    const fromFile = readSecretFile(secretFile);
-    if (fromFile !== undefined) {
-      return fromFile;
-    }
-  }
-  const value = process.env[SECRET_ENV_VARS[slot]]?.trim();
-  return value !== undefined && value.length > 0 ? value : undefined;
+  return readKitEnvSecret({
+    fileVar: SECRET_FILE_ENV_VARS[slot],
+    inlineVar: SECRET_ENV_VARS[slot],
+  });
 }
 
 function isSecretSlot(value: string): value is SecretSlot {
@@ -235,56 +208,28 @@ export function serveAccountsConfig(host: FacetHost<PiRoamPrincipal>): void {
       };
     });
 
-    const writeVaultSecret = async (
-      thing: ThingId,
-      existing: { readonly thing: ThingId; readonly token: string } | null,
-      value: string,
-      ctx: Ctx<PiRoamPrincipal>,
-    ): Promise<{ readonly thing: ThingId; readonly token: string }> => {
-      const secrets = await ctx.get(Secrets, {});
-      const encoded = new TextEncoder().encode(value);
-      try {
-        if (existing !== null && existing.thing === thing) {
-          await secrets.replace({ thing, token: existing.token, value: encoded }, ctx);
-          return existing;
-        }
-        if (existing !== null) {
-          await secrets.remove({ thing: existing.thing, token: existing.token }, ctx);
-        }
-        const token = await secrets.put({ thing, value: encoded }, ctx);
-        return { thing, token };
-      } finally {
-        encoded.fill(0);
-      }
-    };
-
-    const applySecretUpdate = async (
-      thing: ThingId,
-      slot: SecretSlot,
-      update: SecretUpdate | undefined,
-      ctx: Ctx<PiRoamPrincipal>,
-    ): Promise<{ readonly thing: ThingId; readonly token: string } | null | undefined> => {
-      if (update === undefined || update.kind === "keep") {
-        return undefined;
-      }
-      const existing = doc.value[refKeyFor(slot)];
-      if (update.kind === "clear") {
-        if (existing !== null) {
-          const secrets = await ctx.get(Secrets, {});
-          await secrets.remove({ thing: existing.thing, token: existing.token }, ctx);
-        }
-        return null;
-      }
-      return writeVaultSecret(thing, existing, update.value, ctx);
-    };
-
     return {
       settings,
       configure: async ({ thing, settings: change }, ctx) => {
         const clean = validateSettingsChange(change);
-        const dirRef = await applySecretUpdate(thing, "directoryToken", change.directoryToken, ctx);
-        const accRef = await applySecretUpdate(thing, "accessSecret", change.accessSecret, ctx);
-        const prxRef = await applySecretUpdate(thing, "proxySecret", change.proxySecret, ctx);
+        const dirRef = await applySecretUpdate(
+          thing,
+          doc.value.directoryTokenRef,
+          change.directoryToken,
+          ctx,
+        );
+        const accRef = await applySecretUpdate(
+          thing,
+          doc.value.accessSecretRef,
+          change.accessSecret,
+          ctx,
+        );
+        const prxRef = await applySecretUpdate(
+          thing,
+          doc.value.proxySecretRef,
+          change.proxySecret,
+          ctx,
+        );
 
         await doc.change((draft) => {
           draft.configured = true;
@@ -342,13 +287,7 @@ export function serveAccountsConfig(host: FacetHost<PiRoamPrincipal>): void {
         }
         const tokenRef = doc.value[refKeyFor(slot)];
         if (tokenRef !== null) {
-          const secrets = await ctx.get(Secrets, {});
-          return await withSecret(
-            secrets,
-            { thing: tokenRef.thing, token: tokenRef.token },
-            (bytes) => new TextDecoder().decode(bytes),
-            ctx,
-          );
+          return await readVaultSecret(tokenRef, ctx);
         }
         return readEnvSecret(slot) ?? "";
       },
