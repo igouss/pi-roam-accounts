@@ -181,7 +181,7 @@ describe("Slice 2 — External Directory Roster & Group Sync", () => {
       async (dir) => {
         await withEnv(
           {
-            PI_ROAM_PUBLIC_URL: "https://pi-roam.mist-walleye.ts.net",
+            PI_ROAM_PUBLIC_URL: "https://pi-roam.example.ts.net",
             PI_ROAM_ACCOUNTS_OWNER: "owner@example.com",
             PI_ROAM_ACCOUNTS_DIRECTORY_URL: dir.url,
             PI_ROAM_ACCOUNTS_DIRECTORY_TOKEN: "dir-token-123",
@@ -289,7 +289,7 @@ describe("Slice 2 — External Directory Roster & Group Sync", () => {
               await config.applyPolicy(
                 {
                   enabled: false,
-                  publicUrl: "https://pi-roam.mist-walleye.ts.net",
+                  publicUrl: "https://pi-roam.example.ts.net",
                   ownerIdentity: "owner@example.com",
                   autoProvision: "person",
                   directoryUrl: dir.url,

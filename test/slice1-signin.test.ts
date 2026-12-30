@@ -29,7 +29,7 @@ import { ACCOUNTS_PROVIDER, accountsPlugin } from "../plugin.ts";
 import accountsServer from "../server.ts";
 
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const PUBLIC_HOST = "pi-roam.mist-walleye.ts.net";
+const PUBLIC_HOST = "pi-roam.example.ts.net";
 const PUBLIC_URL = `https://${PUBLIC_HOST}`;
 
 const CLEARED_ENV = {

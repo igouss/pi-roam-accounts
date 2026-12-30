@@ -34,7 +34,7 @@ describe("Slice 4 — Declarative Policy Reconciliation and Admin Identity Contr
     await withKitEnv(
       {
         ...CLEARED_ENV,
-        PI_ROAM_PUBLIC_URL: "https://devbox.mist-walleye.ts.net",
+        PI_ROAM_PUBLIC_URL: "https://devbox.example.ts.net",
         PI_ROAM_ACCOUNTS_OWNER: "owner@example.com",
         PI_ROAM_ACCOUNTS_AUTO_PROVISION: "person",
         PI_ROAM_ACCOUNTS_DIRECTORY_SCOPE: "devbox",
@@ -90,7 +90,7 @@ describe("Slice 4 — Declarative Policy Reconciliation and Admin Identity Contr
               assert.ok(ref !== undefined, "expected manage tick for owner");
 
               assert.equal(ref.settings.value.enabled, true);
-              assert.equal(ref.settings.value.publicUrl, "https://devbox.mist-walleye.ts.net");
+              assert.equal(ref.settings.value.publicUrl, "https://devbox.example.ts.net");
               assert.equal(ref.settings.value.ownerIdentity, "owner@example.com");
               assert.equal(ref.settings.value.directoryScope, "devbox");
 
@@ -121,7 +121,7 @@ describe("Slice 4 — Declarative Policy Reconciliation and Admin Identity Contr
           await config.applyPolicy(
             {
               enabled: true,
-              publicUrl: "https://updated.mist-walleye.ts.net",
+              publicUrl: "https://updated.example.ts.net",
               ownerIdentity: "owner@example.com",
               autoProvision: "none",
               directoryUrl: "",
@@ -134,7 +134,7 @@ describe("Slice 4 — Declarative Policy Reconciliation and Admin Identity Contr
           await until(
             config.settings,
             (s) =>
-              s.publicUrl === "https://updated.mist-walleye.ts.net" &&
+              s.publicUrl === "https://updated.example.ts.net" &&
               s.autoProvision === "none" &&
               s.syncIntervalSeconds === 120,
             ctx,

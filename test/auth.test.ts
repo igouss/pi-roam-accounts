@@ -23,10 +23,7 @@ import {
 
 describe("auth.ts pure verification logic", () => {
   it("normalizes public origins and rejects non-https non-loopback or credentialed URLs", () => {
-    assert.equal(
-      normalizePublicUrl("https://pi.mist-walleye.ts.net/"),
-      "https://pi.mist-walleye.ts.net",
-    );
+    assert.equal(normalizePublicUrl("https://pi.example.ts.net/"), "https://pi.example.ts.net");
     assert.equal(normalizePublicUrl("http://127.0.0.1:8799"), "http://127.0.0.1:8799");
     assert.equal(normalizePublicUrl(""), "");
     assert.equal(normalizePublicUrl("http://pi.example.com"), null);
@@ -46,7 +43,7 @@ describe("auth.ts pure verification logic", () => {
   });
 
   it("extracts hostnames and rejects multi-value or control-character Host headers", () => {
-    assert.equal(hostnameOf("Pi.Mist-Walleye.ts.net:443"), "pi.mist-walleye.ts.net");
+    assert.equal(hostnameOf("Pi.Example.ts.net:443"), "pi.example.ts.net");
     assert.equal(hostnameOf("a.example.com, b.example.com"), "");
     assert.equal(hostnameOf("evil.com\r\nX-Injected: 1"), "");
     assert.equal(hostnameOf(null), "");
@@ -62,7 +59,7 @@ describe("auth.ts pure verification logic", () => {
   it("allows owner and non-owner Tailscale Serve logins and enforces host, CSRF, and proxy secret", () => {
     const basePolicy = {
       enabled: true,
-      publicUrl: "https://pi.mist-walleye.ts.net",
+      publicUrl: "https://pi.example.ts.net",
       ownerIdentity: "owner@example.com",
       autoProvision: "person" as const,
       expectedProxySecret: "shared-secret",
@@ -70,8 +67,8 @@ describe("auth.ts pure verification logic", () => {
 
     const ownerDecision = decideTailscaleSignIn(
       {
-        host: "pi.mist-walleye.ts.net:443",
-        origin: "https://pi.mist-walleye.ts.net",
+        host: "pi.example.ts.net:443",
+        origin: "https://pi.example.ts.net",
         secFetchSite: "same-origin",
         login: "OWNER@example.com",
         name: "Machine Owner",
@@ -85,8 +82,8 @@ describe("auth.ts pure verification logic", () => {
 
     const userDecision = decideTailscaleSignIn(
       {
-        host: "pi.mist-walleye.ts.net",
-        origin: "https://pi.mist-walleye.ts.net",
+        host: "pi.example.ts.net",
+        origin: "https://pi.example.ts.net",
         secFetchSite: "same-origin",
         login: "alice@example.com",
         name: "Alice",
@@ -117,7 +114,7 @@ describe("auth.ts pure verification logic", () => {
     assert.deepEqual(
       decideTailscaleSignIn(
         {
-          host: "pi.mist-walleye.ts.net",
+          host: "pi.example.ts.net",
           origin: "https://attacker.example",
           secFetchSite: "cross-site",
           login: "alice@example.com",
@@ -132,7 +129,7 @@ describe("auth.ts pure verification logic", () => {
     assert.deepEqual(
       decideTailscaleSignIn(
         {
-          host: "pi.mist-walleye.ts.net",
+          host: "pi.example.ts.net",
           origin: null,
           secFetchSite: null,
           login: "alice@example.com",
@@ -147,7 +144,7 @@ describe("auth.ts pure verification logic", () => {
     assert.deepEqual(
       decideTailscaleSignIn(
         {
-          host: "pi.mist-walleye.ts.net",
+          host: "pi.example.ts.net",
           origin: null,
           secFetchSite: null,
           login: "",
@@ -163,11 +160,11 @@ describe("auth.ts pure verification logic", () => {
   it("verifies HttpRelay requests only when secret and x-forwarded-host match", () => {
     const valid = new Headers({
       [PROXY_SECRET_HEADER]: "relay-secret",
-      "x-forwarded-host": "pi.mist-walleye.ts.net",
+      "x-forwarded-host": "pi.example.ts.net",
     });
     assert.deepEqual(
-      verifyRelayedRequest(valid, true, "https://pi.mist-walleye.ts.net", "relay-secret"),
-      { origin: "https://pi.mist-walleye.ts.net" },
+      verifyRelayedRequest(valid, true, "https://pi.example.ts.net", "relay-secret"),
+      { origin: "https://pi.example.ts.net" },
     );
 
     const forgedHost = new Headers({
@@ -175,16 +172,16 @@ describe("auth.ts pure verification logic", () => {
       "x-forwarded-host": "evil.example.com",
     });
     assert.equal(
-      verifyRelayedRequest(forgedHost, true, "https://pi.mist-walleye.ts.net", "relay-secret"),
+      verifyRelayedRequest(forgedHost, true, "https://pi.example.ts.net", "relay-secret"),
       undefined,
     );
 
     const forgedSecret = new Headers({
       [PROXY_SECRET_HEADER]: "wrong",
-      "x-forwarded-host": "pi.mist-walleye.ts.net",
+      "x-forwarded-host": "pi.example.ts.net",
     });
     assert.equal(
-      verifyRelayedRequest(forgedSecret, true, "https://pi.mist-walleye.ts.net", "relay-secret"),
+      verifyRelayedRequest(forgedSecret, true, "https://pi.example.ts.net", "relay-secret"),
       undefined,
     );
   });
@@ -291,8 +288,8 @@ describe("auth.ts pure verification logic", () => {
   });
 
   it("renders safe head scripts and GET /start confirmation HTML without minting tokens", () => {
-    const script = buildAutoSignInScript("pi.mist-walleye.ts.net");
-    assert.ok(script.includes("pi.mist-walleye.ts.net"));
+    const script = buildAutoSignInScript("pi.example.ts.net");
+    assert.ok(script.includes("pi.example.ts.net"));
     assert.ok(script.includes("/_pi-roam/sign-in/accounts/auto"));
 
     const html = buildSignInStartHtml("/_pi-roam/sign-in/accounts/auto", "nonce-xyz");

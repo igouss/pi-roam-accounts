@@ -21,7 +21,7 @@ it("renders Accounts settings for the owner, allows editing/saving config, and r
     "Public URL (Tailscale Serve origin)",
   )) as HTMLInputElement;
   await page.user.click(publicUrlInput);
-  await page.user.type(publicUrlInput, "https://pi-roam.mist-walleye.ts.net");
+  await page.user.type(publicUrlInput, "https://pi-roam.example.ts.net");
 
   const ownerInput = (await page.screen.findByLabelText(
     "Owner identity (Tailscale login / email)",
