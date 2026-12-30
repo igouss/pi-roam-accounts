@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { dirname, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as ctx, defineFacet, until } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as ctx, until } from "@earendil-works/pi-roam/v1";
 import {
-  type HttpRequest,
   type PageHeadScript,
   PageHeadScripts,
   PublicAddresses,
@@ -18,50 +17,36 @@ import {
   pluginFacet,
   testServer,
 } from "@earendil-works/pi-roam/v1/testing";
+import {
+  createPageHeadScriptsFacet,
+  makeTestHttpRequest,
+  stagePlugin,
+  withEnv as withKitEnv,
+} from "@igouss/pi-roam-kit/testing";
 import { PROXY_SECRET_HEADER } from "../auth.ts";
 import { AccountConnection } from "../contract.ts";
 import { ACCOUNTS_PROVIDER, accountsPlugin } from "../plugin.ts";
 import accountsServer from "../server.ts";
-import { stagePlugin } from "./stage-plugin.ts";
 
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC_HOST = "pi-roam.mist-walleye.ts.net";
 const PUBLIC_URL = `https://${PUBLIC_HOST}`;
 
-const ENV_KEYS = [
-  "PI_ROAM_PUBLIC_URL",
-  "PI_ROAM_ACCOUNTS_OWNER",
-  "PI_ROAM_ACCOUNTS_AUTO_PROVISION",
-  "PI_ROAM_ACCOUNTS_PROXY_SECRET",
-  "PI_ROAM_ACCOUNTS_ACCESS_SECRET",
-  "PI_ROAM_ACCOUNTS_ENABLED",
-] as const;
+const CLEARED_ENV = {
+  PI_ROAM_PUBLIC_URL: "",
+  PI_ROAM_ACCOUNTS_OWNER: "",
+  PI_ROAM_ACCOUNTS_AUTO_PROVISION: "",
+  PI_ROAM_ACCOUNTS_PROXY_SECRET: "",
+  PI_ROAM_ACCOUNTS_ACCESS_SECRET: "",
+  PI_ROAM_ACCOUNTS_ENABLED: "",
+} as const;
 
-type EnvKey = (typeof ENV_KEYS)[number];
+type EnvKey = keyof typeof CLEARED_ENV;
 
-const hostRegistriesFacet = defineFacet((host) => {
-  host.serve(PageHeadScripts, {
-    compose: (entries) => JSON.stringify(entries.map((entry) => entry.value)),
-  });
-});
+const hostRegistriesFacet = createPageHeadScriptsFacet();
 
-async function withEnv<T>(env: Partial<Record<EnvKey, string>>, fn: () => Promise<T>): Promise<T> {
-  const saved = new Map<EnvKey, string | undefined>();
-  for (const key of ENV_KEYS) {
-    saved.set(key, process.env[key]);
-    process.env[key] = env[key] ?? "";
-  }
-  try {
-    return await fn();
-  } finally {
-    for (const [key, prev] of saved) {
-      if (prev === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = prev;
-      }
-    }
-  }
+function withEnv<T>(env: Partial<Record<EnvKey, string>>, fn: () => Promise<T>): Promise<T> {
+  return withKitEnv({ ...CLEARED_ENV, ...env }, fn);
 }
 
 function withSlice1Server<T>(
@@ -91,23 +76,8 @@ function makeRequest(
   path: string,
   headers: Record<string, string>,
   body?: unknown,
-): HttpRequest {
-  const encoded =
-    body === undefined ? new Uint8Array() : new TextEncoder().encode(JSON.stringify(body));
-  return {
-    method,
-    path,
-    query: new URLSearchParams(),
-    url: new URL(`http://127.0.0.1:8799${path}`),
-    headers: new Headers(headers),
-    body: encoded,
-    params: {},
-    nonce: "test-nonce",
-    provenance: { kind: "remote", host: PUBLIC_HOST },
-    json: async () => (body === undefined ? null : body),
-    text: async () => new TextDecoder().decode(encoded),
-    bytes: async () => encoded,
-  } as unknown as HttpRequest;
+) {
+  return makeTestHttpRequest({ method, path, headers, host: PUBLIC_HOST, body });
 }
 
 describe("Slice 1 — Auth, SignInProviders, and PublicAddresses", () => {
@@ -347,7 +317,7 @@ describe("Slice 1 — Auth, SignInProviders, and PublicAddresses", () => {
         PI_ROAM_ACCOUNTS_AUTO_PROVISION: "person",
       },
       async () => {
-        const staged = await stagePlugin();
+        const staged = await stagePlugin({ root: PLUGIN_ROOT, prefix: "pi-roam-accounts-" });
         const realServer = await testServer({ plugins: [staged.dir] }, ctx);
         try {
           const providers = await realServer.host.registry(SignInProviders, ctx);

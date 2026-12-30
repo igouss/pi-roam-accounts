@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { Settings } from "@earendil-works/pi-roam/v1/web";
+import { assertNoPageErrors } from "@igouss/pi-roam-kit/testing/page";
 import { waitFor } from "@testing-library/dom";
 import { AccountConnection } from "../contract.ts";
 
@@ -41,6 +42,7 @@ it("renders Accounts settings for the owner, allows editing/saving config, and r
   await page.loaded();
 
   await page.screen.findByText("No external identities linked yet.");
+  assertNoPageErrors(page);
 });
 
 it("shows read-only configuration with owner-only notice for a non-owner Admin", async () => {
@@ -58,4 +60,5 @@ it("shows read-only configuration with owner-only notice for a non-owner Admin",
     "non-owner Admin must not see Test connection button",
   );
   await page.screen.findByRole("button", { name: "Sync now" });
+  assertNoPageErrors(page);
 });

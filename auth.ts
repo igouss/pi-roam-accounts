@@ -1,6 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import { SIGN_IN_STORAGE } from "@earendil-works/pi-roam/v1";
 import type { RelayedIdentity } from "@earendil-works/pi-roam/v1/server/sign-in";
+import { hostnameOf } from "@igouss/pi-roam-kit/contract";
+import {
+  normalizeEndpointUrl as normalizeKitEndpointUrl,
+  normalizeStrictOrigin,
+} from "@igouss/pi-roam-kit/server/config";
 import type { AccessSnapshot } from "./contract.server.ts";
 import type { AutoProvisionPolicy } from "./contract.ts";
 import {
@@ -8,6 +13,8 @@ import {
   ACCOUNTS_OWNER_PROVIDER,
   ACCOUNTS_PROVIDER,
 } from "./plugin.ts";
+
+export { hostnameOf };
 
 /** Header carrying the shared proxy verification secret (for Tailscale Serve / authenticating proxy). */
 export const PROXY_SECRET_HEADER = "x-pi-accounts-secret";
@@ -102,88 +109,14 @@ export function constantTimeEqual(a: string, b: string): boolean {
   return timingSafeEqual(left, right);
 }
 
-/** Extracts the lowercase hostname from a `Host` header, rejecting multi-value or malformed headers. */
-export function hostnameOf(hostHeader: string | null): string {
-  if (hostHeader === null) {
-    return "";
-  }
-  const trimmed = hostHeader.trim();
-  if (trimmed.length === 0 || trimmed.includes(",") || CONTROL_CHARS_PATTERN.test(trimmed)) {
-    return "";
-  }
-  if (trimmed.startsWith("[")) {
-    const closeIdx = trimmed.indexOf("]");
-    if (closeIdx === -1) {
-      return "";
-    }
-    return trimmed.slice(0, closeIdx + 1).toLowerCase();
-  }
-  const colonIdx = trimmed.indexOf(":");
-  const host = colonIdx === -1 ? trimmed : trimmed.slice(0, colonIdx);
-  return host.trim().toLowerCase();
-}
-
 /** Validates and normalizes a public origin (`https://...` or loopback `http://...`). */
 export function normalizePublicUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) {
-    return "";
-  }
-  if (CONTROL_CHARS_PATTERN.test(trimmed)) {
-    return null;
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return null;
-  }
-  if (parsed.username.length > 0 || parsed.password.length > 0) {
-    return null;
-  }
-  if (parsed.search.length > 0 || parsed.hash.length > 0) {
-    return null;
-  }
-  if (parsed.pathname !== "/" && parsed.pathname !== "") {
-    return null;
-  }
-  const isHttps = parsed.protocol === "https:";
-  const isLoopbackHttp =
-    parsed.protocol === "http:" &&
-    (parsed.hostname === "127.0.0.1" ||
-      parsed.hostname === "localhost" ||
-      parsed.hostname === "[::1]");
-  if (!(isHttps || isLoopbackHttp)) {
-    return null;
-  }
-  return parsed.origin;
+  return normalizeStrictOrigin(raw);
 }
 
 /** Validates and normalizes an external API URL (`http://` or `https://`, no embedded credentials). */
 export function normalizeEndpointUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) {
-    return "";
-  }
-  if (CONTROL_CHARS_PATTERN.test(trimmed)) {
-    return null;
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return null;
-  }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    return null;
-  }
-  if (parsed.username.length > 0 || parsed.password.length > 0) {
-    return null;
-  }
-  if (parsed.hash.length > 0) {
-    return null;
-  }
-  return parsed.href.replace(/\/+$/, "");
+  return normalizeKitEndpointUrl(raw);
 }
 
 /** Returns the normalized lowercase hostname of a configured public origin, or `""`. */

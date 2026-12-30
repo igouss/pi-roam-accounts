@@ -4,7 +4,6 @@ import {
   bool,
   type IdOf,
   int,
-  lit,
   method,
   nul,
   obj,
@@ -15,8 +14,11 @@ import {
   str,
   union,
 } from "@earendil-works/pi-roam/v1";
+import { SecretUpdate } from "@igouss/pi-roam-kit/contract";
 import { messages } from "./messages.ts";
 import { accountsPlugin } from "./plugin.ts";
+
+export { SecretUpdate };
 
 /** Policy deciding whether first verified logins without a roster record create a Pi Person. */
 export const AutoProvisionPolicy = oneOf("person", "none");
@@ -41,14 +43,6 @@ export const AccountSettings = obj({
   hasProxySecret: bool(),
 });
 export type AccountSettings = Static<typeof AccountSettings>;
-
-/** Secret update action submitted via `configure`: keep existing, set new value, or clear. */
-export const SecretUpdate = union([
-  obj({ kind: lit("keep") }),
-  obj({ kind: lit("clear") }),
-  obj({ kind: lit("set"), value: str({ min: 1, max: 4096 }) }),
-]);
-export type SecretUpdate = Static<typeof SecretUpdate>;
 
 /** Configuration change payload accepted by `configure` (owner-only). */
 export const SettingsChange = obj({

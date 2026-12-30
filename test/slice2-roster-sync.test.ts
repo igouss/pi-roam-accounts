@@ -1,16 +1,20 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { dirname, resolve } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx, until } from "@earendil-works/pi-roam/v1";
 import { People, PluginGroupSources } from "@earendil-works/pi-roam/v1/server";
 import { SignInFlow, SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { testServer } from "@earendil-works/pi-roam/v1/testing";
+import { stagePlugin, withEnv as withKitEnv } from "@igouss/pi-roam-kit/testing";
 import { AccountsConfig, AccountsRuntime } from "../contract.server.ts";
 import { AccountConnection } from "../contract.ts";
 import { DirectoryClientError, fetchDirectorySnapshot } from "../idp-client.ts";
 import { ACCOUNTS_PROVIDER, accountsPlugin } from "../plugin.ts";
-import { stagePlugin } from "./stage-plugin.ts";
+
+const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 interface MockUser {
   readonly subject: string;
@@ -123,23 +127,12 @@ const ENV_KEYS = [
 
 type EnvKey = (typeof ENV_KEYS)[number];
 
-async function withEnv<T>(env: Partial<Record<EnvKey, string>>, fn: () => Promise<T>): Promise<T> {
-  const saved = new Map<EnvKey, string | undefined>();
+function withEnv<T>(env: Partial<Record<EnvKey, string>>, fn: () => Promise<T>): Promise<T> {
+  const cleared: Record<string, string> = {};
   for (const key of ENV_KEYS) {
-    saved.set(key, process.env[key]);
-    process.env[key] = env[key] ?? "";
+    cleared[key] = "";
   }
-  try {
-    return await fn();
-  } finally {
-    for (const [key, prev] of saved) {
-      if (prev === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = prev;
-      }
-    }
-  }
+  return withKitEnv({ ...cleared, ...env }, fn);
 }
 
 describe("Slice 2 — External Directory Roster & Group Sync", () => {
@@ -196,7 +189,7 @@ describe("Slice 2 — External Directory Roster & Group Sync", () => {
             PI_ROAM_ACCOUNTS_ENABLED: "true",
           },
           async () => {
-            const staged = await stagePlugin();
+            const staged = await stagePlugin({ root: PLUGIN_ROOT, prefix: "pi-roam-accounts-" });
             const server = await testServer({ plugins: [staged.dir] }, ctx);
             try {
               const runtime = await server.host.get(AccountsRuntime, {}, ctx);

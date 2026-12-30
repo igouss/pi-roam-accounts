@@ -58,6 +58,9 @@ export const messages = accountsPlugin.messages({
     identitiesHeading: "Linked identities",
     identitiesEmpty: "No external identities linked yet.",
     revokeButton: "Revoke",
+    revokeConfirmNamed: (subject: string) => `Revoke ${subject}`,
+    revokeConfirmHint:
+      "Revoking signs out all active sessions for this linked identity immediately.",
     revokedNotice: (subject: string) => `Revoked active sign-ins for ${subject}.`,
     roleGranted: "Has role",
     roleNone: "No role",
